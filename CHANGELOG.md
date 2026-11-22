@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.20.3 - 2026-11-29
+
+**Each question once, the full list once a day, one fact per line.** The topics reminder sent the
+whole list of open questions every `remindAfterHours` (2 h) all day long; with 40 open topics that
+was the same long block up to seven times a day, question and recommendation run together.
+`scripts/topics.py tick` now announces every wait on the user once, on the first tick after it has
+waited `remindAfterHours` (no more `last_digest` gate, so a new one is not held back by the last
+message); a question asked again (a new `--waits-on`) is announced again. The full list of
+everything waiting goes out once a day, together with the stale and done-without-OK topics the
+daily digest already carried. Layout per line: headline with the count first, `🤖` the sending
+machine (so a reminder from an unknown machine says where it came from), `🖥️` the project,
+`❓ <topic>: <question>`, `👉 <recommendation>`, `🔗` the page link, `💤` stalled, `✅` done without
+an OK. Inline messages are cut to 3900 chars (Telegram stops at 4096) with a `📎 N more` line.
+Pages (`pageCommand`, more than three) work as before. tests/topics.sh: 140 checks.
+
 ## 0.20.2 - 2026-11-27
 
 **The result review reads the new files and catches weakened tests.** Two lines in the review loop's

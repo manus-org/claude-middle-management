@@ -775,15 +775,23 @@ or report: [A fresh coordinator by day](#a-fresh-coordinator-by-day).
 - **The table** `<board dir>/<board name>.topics.md` (topic, thread, status/stage, waits on, since,
   next), rendered on every watcher tick with or without T3. It is its own file, linked from the
   board's head, because a key anywhere in the board counts as filed for the open-items inbox.
-- **Reminders.** Inside `remindWindow`, one digest per `remindAfterHours` with every topic waiting
-  on the user (`user` or `userName`) longer than that: up to three inline through `notifyCommand`,
-  more as one page built by `pageCommand` (a pathfinder-schema `questions.json` as `$1`, the link as
-  its last stdout line). Delivered items go into the morning ritual's ledger
+- **Reminders.** Inside `remindWindow`, every wait on the user (`user` or `userName`) is announced
+  **once**, on the first tick after it has waited `remindAfterHours`; a question asked again
+  (a new `--waits-on`) counts from then and is announced again. Up to three go inline through
+  `notifyCommand`, more as one page built by `pageCommand` (a pathfinder-schema `questions.json` as
+  `$1`, the link as its last stdout line). Delivered items go into the morning ritual's ledger
   (`state/morning-ritual/delivered`), so the to-do list and the reminders never repeat each other.
   New open items carry a ` · added: YYYY-MM-DD HH:MM` stamp and count from then.
+- **Layout.** One fact per line, the emoji is the label: the headline with the count first (a
+  sender that bolds the first line, as the Telegram ones do, makes it the bold headline), then
+  `🤖` the sending machine and `🖥️` the project, then per wait `❓ <topic>: <question>` and
+  `👉 <recommendation>`, `🔗` for a page link. A message is cut to 3900 chars, the rest named as
+  `📎 N more in the topics table`.
+- **Daily list.** On the first tick of the day: the full list of everything that waits on the user
+  (announced or not), plus stale topics (`💤`, 24 h without an entry, not waiting on the user) and
+  done-without-OK (`✅`), in one message.
 - **Removal.** A topic leaves the table only with stage `done`, a review and an OK (`okBy`), and
-  its case closed when it had one. Stale topics (24 h without an entry, not waiting on the user)
-  and done-without-OK go into one daily digest.
+  its case closed when it had one.
 
 ## Sub-agents
 

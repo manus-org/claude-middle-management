@@ -156,15 +156,18 @@ assert_lacks "...and clears the old OK" '"ok"' "$(st gamma)"
 
 say "== tick: cadence, window, ledger =="
 rm -f "$N"
+# the daily full list has its own section below: mark today's as sent
+python3 -c 'import json,sys,time; p=sys.argv[1]; d=json.load(open(p)); d["last_daily"]=time.strftime("%Y-%m-%d",time.localtime(int(sys.argv[2]))); json.dump(d,open(p,"w"))' "$C/state/topics/default.json" "$T0"
 OUT="$(tp "$H/plain" "$SID" $((T0 + 3600)) tick)"
 [ -f "$N" ] && bad "nothing due after 1 h" "$(cat "$N")" || ok "nothing due after 1 h (threshold 2 h)"
 OUT="$(tp "$H/plain" "$SID" $((T0 + 7260)) tick)"; RC=$?
 assert_rc "a tick after 2 h exits 0" 0 "$RC"
 M="$(cat "$N" 2>/dev/null)"
-assert_has "one digest went out" "⏳ 2 open points wait for you" "$M"
-assert_has "...the question inline, with since when" "• alpha: ask Zoki again? (since 10:00)" "$M"
-assert_has "...its recommendation on its own line" "  Recommended: yes" "$M"
-assert_has "...the OK wait as a question" "• beta: done and reviewed (1 round, clean), OK to close it?" "$M"
+assert_has "one message went out, the count in its headline (first line)" "⏳ 2 new questions for you" "$(printf '%s\n' "$M" | head -1)"
+assert_has "...the sending machine on its own line" "🤖 $(hostname)" "$M"
+assert_has "...the question on its own line" "❓ alpha: ask Zoki again?" "$M"
+assert_has "...its recommendation on the next" "👉 yes" "$M"
+assert_has "...the OK wait as a question" "❓ beta: done and reviewed (1 round, clean), OK to close it?" "$M"
 assert_has "...the action last" "Give your answers to the coordinator; it books them." "$(printf '%s\n' "$M" | sed -n '/^---$/q;p' | tail -1)"
 if printf '%s\n' "$M" | grep -qE '^\[[0-9]{2}:[0-9]{2}\]'; then bad "no [HH:MM] prefix" "$M"; else ok "no [HH:MM] prefix"; fi
 if printf '%s\n' "$M" | grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}'; then bad "no ISO date in the reminder" "$M"; else ok "no ISO date in the reminder"; fi
@@ -174,7 +177,7 @@ rm -f "$N"
 tp "$H/plain" "$SID" $((T0 + 7260 + 600)) tick >/dev/null
 [ -f "$N" ] && bad "the next tick 10 min later sends nothing" "$(cat "$N")" || ok "the next tick 10 min later sends nothing"
 tp "$H/plain" "$SID" $((T0 + 4 * 3600 + 120)) tick >/dev/null
-assert_has "the next digest after another 2 h carries the open ones again" "2 open points wait for you" "$(cat "$N" 2>/dev/null)"
+[ -f "$N" ] && bad "each wait is announced once: nothing again after another 2 h" "$(cat "$N")" || ok "each wait is announced once: nothing again after another 2 h"
 rm -f "$N"
 OUT="$(tp "$H/plain" "$SID" "$(date -d "today 23:00" +%s)" tick)"
 assert_has "outside the window: render only" "outside remindWindow" "$OUT"
@@ -187,13 +190,14 @@ printf '# w · %s · %s/plain\n- W1 · owner: user · stamped old · added: %s\n
 printf 'aaaaaaaa-W3\t%s\n' "$(date -d @$((T0 + 5 * 3600)) '+%Y-%m-%d %H:%M')" >> "$C/state/morning-ritual/delivered"
 tp "$H/plain" "$SID" $((T0 + 6 * 3600 + 300)) tick >/dev/null
 M="$(cat "$N" 2>/dev/null)"
-assert_has "a stamped user item past the threshold is reminded" "• stamped old (since 09:00)" "$M"
+assert_has "a stamped user item past the threshold is reminded" "❓ stamped old" "$M"
 assert_lacks "...without its key (a session id prefix)" "aaaaaaaa-W1" "$M"
 assert_lacks "...nor its raw added: stamp" "added:" "$M"
 assert_lacks "an unstamped one never counts" "unstamped" "$M"
-assert_lacks "one the ritual delivered less than 2 h ago is not repeated" "ritual delivered" "$M"
+assert_lacks "one the ritual delivered already is not repeated" "ritual delivered" "$M"
 assert_lacks "a lane item is not the user's" "not yours" "$M"
 assert_has "...and the item key goes into the same ledger" "aaaaaaaa-W1" "$(cat "$C/state/morning-ritual/delivered")"
+tp "$H/plain" "$CSID" $((T0 + 6 * 3600 + 600)) entry --topic alpha --status blocked --waits-on "Manu · ask Zoki once more? · rec: no" "asked again" >/dev/null
 rm -f "$N"
 cfg ',"notifyCommand":"exit 1"'
 OUT="$(tp "$H/plain" "$SID" $((T0 + 9 * 3600)) tick)"; RC=$?
@@ -201,10 +205,11 @@ assert_rc "a failing notifyCommand -> exit 1 (the unit alarm sees it)" 1 "$RC"
 L1="$(grep -c 'topic:default:alpha' "$C/state/morning-ritual/delivered")"
 cfg
 tp "$H/plain" "$SID" $((T0 + 9 * 3600 + 60)) tick >/dev/null
-assert_has "...nothing was recorded, so the next tick sends it" "open points wait for you" "$(cat "$N" 2>/dev/null)"
+assert_has "...nothing was recorded, so the next tick sends it" "⏳ 1 new question for you" "$(cat "$N" 2>/dev/null)"
+assert_has "...a question asked again is announced again" "❓ alpha: ask Zoki once more?" "$(cat "$N" 2>/dev/null)"
 
 say "== more than 3: one page, answers booked back =="
-for k in p1 p2 p3; do
+for k in p0 p1 p2 p3; do
   tp "$H/plain" "$CSID" "$T0" entry --topic "$k" --new --status blocked --waits-on "Manu · decide $k? · rec: yes" "ask $k" >/dev/null
 done
 rm -f "$N"
@@ -212,11 +217,11 @@ cfg ',"remindWindow":"00:00-23:59","pageCommand":"cp \"$1\" '"$H"'/page.json && 
 TK=$((T0 + 12 * 3600))
 tp "$H/plain" "$SID" "$TK" tick >/dev/null
 M="$(cat "$N" 2>/dev/null)"
-assert_has ">3 due -> one message with the page link" "Answer them on one page: https://example.test/page/" "$M"
+assert_has ">3 due -> one message with the page link" "🔗 https://example.test/page/" "$M"
 assert_lacks "...not the questions inline" "decide p1?" "$M"
 CARDS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join(t["ticket"] for t in d["tickets"])); print(d["tickets"][0]["questions"][0]["id"])' "$H/page.json")"
 assert_has "the page carries one card per topic, card id = topic key" "p1" "$CARDS"
-assert_has "...the open item as a card too" "aaaaaaaa-W1" "$CARDS"
+assert_has "...one card per new wait" "p0 p1 p2 p3" "$CARDS"
 printf '{"generated":"x","items":[{"ticket":"p1","answers":[{"id":"p1-q1","choice_key":"a","choice_label":"yes","comment":"go ahead"}]},{"ticket":"p2","answers":[{"id":"p2-q1","choice_key":null,"choice_label":"","comment":""}]},{"ticket":"beta","answers":[{"id":"beta-ok","choice_key":"a","choice_label":"OK","comment":""}]},{"ticket":"aaaaaaaa-W1","answers":[{"id":"x","choice_key":"a","choice_label":"Done","comment":""}]}]}' > "$H/answers.json"
 OUT="$(tp "$H/plain" "" "$TK" answer --file "$H/answers.json")"
 assert_has "answer --file books the chosen option and the comment" "booked p1: yes · go ahead" "$OUT"
@@ -236,7 +241,7 @@ for k in p4 p5 p6; do
 done
 OUT="$(tp "$H/plain" "$SID" $((TK + 3 * 3600)) tick)"
 assert_has "a failing pageCommand -> one inline digest" "inline digest instead" "$OUT"
-assert_has "...with the questions inline" "• p4: decide p4? (since" "$(cat "$N" 2>/dev/null)"
+assert_has "...with the questions inline" "❓ p4: decide p4?" "$(cat "$N" 2>/dev/null)"
 cfg
 
 say "== daily digest: stale and done without OK =="
@@ -246,15 +251,28 @@ tp "$H/plain" "$CSID" $((D2 - 26 * 3600)) entry --topic shipped --new --status c
 rm -f "$N"
 tp "$H/plain" "$SID" "$D2" tick >/dev/null
 M="$(cat "$N" 2>/dev/null)"
-assert_has "the daily digest names what it counts" "📋 Topics check: 5 stalled, 1 done without an OK" "$M"
-assert_has "a topic without an entry for 24 h, not on the user -> daily digest" "• old stalled: waits on Zoki, last entry yesterday 07:00" "$M"
-assert_has "done without OK -> daily digest" "• shipped is done: no review yet" "$M"
+assert_has "the daily digest names what it counts in its headline" "📋 Topics today: " "$(printf '%s\n' "$M" | head -1)"
+assert_has "...stalled and done-without-OK counted" "5 stalled, 1 done without an OK" "$(printf '%s\n' "$M" | head -1)"
+assert_has "...the full list of what waits on the user, delivered or not" "❓ p4: decide p4?" "$M"
+assert_has "...the sending machine" "🤖 $(hostname)" "$M"
+assert_has "a topic without an entry for 24 h, not on the user -> daily digest" "💤 old: waits on Zoki, last entry yesterday 07:00" "$M"
+assert_has "done without OK -> daily digest" "✅ shipped: done, no review yet" "$M"
 assert_lacks "...no D3 wrap line while no topic was wrapped (it would read 0 of 0)" "Worked on again" "$M"
 assert_lacks "...no scope default" "scope" "$M"
 if printf '%s\n' "$M" | grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}'; then bad "no ISO date in the daily digest" "$M"; else ok "no ISO date in the daily digest"; fi
 rm -f "$N"
 tp "$H/plain" "$SID" $((D2 + 600)) tick >/dev/null
-assert_lacks "the daily digest goes out once a day" "Topics check" "$(cat "$N" 2>/dev/null)"
+assert_lacks "the daily digest goes out once a day" "Topics today" "$(cat "$N" 2>/dev/null)"
+D3="$(date -d "09:00 3 days" +%s)"
+for i in $(seq 1 60); do
+  tp "$H/plain" "$CSID" $((D3 - 3 * 3600)) entry --topic "long$i" --new --status blocked \
+    --waits-on "Manu · a long question number $i that takes up a good part of a line on a phone? · rec: yes" "ask $i" >/dev/null
+done
+rm -f "$N"
+tp "$H/plain" "$SID" "$D3" tick >/dev/null
+LONGEST="$(awk 'BEGIN{RS="\n---\n"} {n=length($0); if(n>m)m=n} END{print m+0}' "$N")"
+[ "$LONGEST" -le 3900 ] && ok "60 waits without a page: every message stays under Telegram's limit" || bad "60 waits without a page: every message stays under Telegram's limit" "$LONGEST chars"
+assert_has "...and says how many were cut" "more in the topics table" "$(cat "$N" 2>/dev/null)"
 
 say "== lint =="
 OUT="$(tp "$H/plain" "$SID" "$T0" lint)"
