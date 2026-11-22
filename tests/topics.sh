@@ -264,6 +264,10 @@ rm -f "$N"
 tp "$H/plain" "$SID" $((D2 + 600)) tick >/dev/null
 assert_lacks "the daily digest goes out once a day" "Topics today" "$(cat "$N" 2>/dev/null)"
 D3="$(date -d "09:00 3 days" +%s)"
+for i in $(seq 1 40); do
+  tp "$H/plain" "$CSID" $((D3 - 26 * 3600)) entry --topic "stale$i" --new --status blocked \
+    --waits-on "Zoki · a long stalled question number $i for somebody else that fills a phone line? · rec: wait" "stale $i" >/dev/null
+done
 for i in $(seq 1 60); do
   tp "$H/plain" "$CSID" $((D3 - 3 * 3600)) entry --topic "long$i" --new --status blocked \
     --waits-on "Manu · a long question number $i that takes up a good part of a line on a phone? · rec: yes" "ask $i" >/dev/null
@@ -273,6 +277,15 @@ tp "$H/plain" "$SID" "$D3" tick >/dev/null
 LONGEST="$(awk 'BEGIN{RS="\n---\n"} {n=length($0); if(n>m)m=n} END{print m+0}' "$N")"
 [ "$LONGEST" -le 3900 ] && ok "60 waits without a page: every message stays under Telegram's limit" || bad "60 waits without a page: every message stays under Telegram's limit" "$LONGEST chars"
 assert_has "...and says how many were cut" "more in the topics table" "$(cat "$N" 2>/dev/null)"
+[ "$(grep -c '^---$' "$N")" = 1 ] && ok "...the first tick of the day sends one message, not the new ones and the list apart" || bad "...the first tick of the day sends one message, not the new ones and the list apart" "$(grep -c '^---$' "$N") messages"
+D4="$(date -d "09:00 4 days" +%s)"
+cfg ',"pageCommand":"cp \"$1\" '"$H"'/page.json && echo https://example.test/page/"'
+rm -f "$N"
+tp "$H/plain" "$SID" "$D4" tick >/dev/null
+M="$(cat "$N" 2>/dev/null)"
+assert_has "daily list with a page: the link" "🔗 https://example.test/page/" "$M"
+assert_has "...and still the stalled ones" "💤 old: waits on Zoki" "$M"
+cfg
 
 say "== lint =="
 OUT="$(tp "$H/plain" "$SID" "$T0" lint)"

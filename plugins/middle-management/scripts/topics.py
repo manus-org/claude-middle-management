@@ -678,24 +678,24 @@ def stats_line(sc):
     return "re-opened after wrap: %d of %d topics (median %d entries after the marker)" % (len(re_), len(closed), med)
 
 
-def questions(sc, items, head, foot):
-    """Headline, fact lines, then the questions inline (up to three) or one page link, cut to MAX_MSG."""
+def compose(sc, items, head, others, foot):
+    """(message, keys shown): headline, fact lines, the questions inline (up to three) or one page
+    link, then the other lines; cut from the end to MAX_MSG, the cut ones named in one line."""
     link = page(sc, items) if len(items) > 3 else None
-    lines = [head] + header(sc)
-    if link:
-        return "\n".join(lines + ["🔗 " + link])
-    if len(items) > 3:
+    if len(items) > 3 and not link:
         print("no page (pageCommand missing or failed), inline digest instead")
-    blocks = [ls for _, _, ls in items]
-    body = [ln for ls in blocks for ln in [""] + ls]
+    blocks = ([(None, ["", "🔗 " + link])] if link else [(k, [""] + ls) for k, _, ls in items])
+    blocks += [(None, ([""] if i == 0 else []) + [o]) for i, o in enumerate(others)]
+    keys = [k for k, _, _ in items] if link else None
     cut = 0
 
     def msg():
-        return "\n".join(lines + body + (["", "📎 %d more in the topics table" % cut] if cut else []) + foot)
-    while body and len(msg()) > MAX_MSG:
-        body = body[:-(len(blocks[-1 - cut]) + 1)]
+        body = [ln for _, ls in blocks for ln in ls]
+        return "\n".join([head] + header(sc) + body + (["", "📎 %d more in the topics table" % cut] if cut else []) + foot)
+    while blocks and len(msg()) > MAX_MSG:
+        blocks.pop()
         cut += 1
-    return msg()
+    return msg(), keys if keys is not None else [k for k, _ in blocks if k]
 
 
 def cmd_tick(a):
@@ -717,12 +717,14 @@ def cmd_tick(a):
             daily = ([(k, c, ls) for k, c, ls, _ in waits(sc, st)],
                      [r for r in open_ if t - (epoch(r.get("updated")) or t) >= 86400],
                      [r for r in open_ if r.get("stage") == "done" and not r.get("ok")])
+            if any(daily):
+                digest = None            # the daily list carries the new ones too: one message, not two
     sent_daily = False
     answer = ["", "💬 Give your answers to the coordinator; it books them."]
     if digest:
         n = len(digest)
-        msg = questions(sc, digest, "⏳ %d new question%s for you" % (n, "" if n == 1 else "s"), answer)
-        rc = send(msg, [k for k, _, _ in digest])
+        msg, keys = compose(sc, digest, "⏳ %d new question%s for you" % (n, "" if n == 1 else "s"), [], answer)
+        rc = send(msg, keys)
     if daily is not None:
         wait, stale, nook = daily
         if wait or stale or nook:
@@ -735,16 +737,11 @@ def cmd_tick(a):
                 when(epoch(r.get("updated")) or t)) for r in stale]
             others += ["✅ %s: done, %s" % (r["key"], "reviewed (%s), no OK yet" % r["review"] if r.get("review")
                                            else "no review yet") for r in nook]
-            foot = ([""] + others if others else []) + [""] + (
-                ["📊 Worked on again after their wrap: %d of %d topics" % (sum(1 for x in per if x), len(per))]
-                if per else []) + (["💬 Give your answers to the coordinator; it books them."] if wait
-                                   else ["💬 Nothing to answer; nudge the coordinator if one of them matters."])
-            head = "📋 Topics today: " + ", ".join(facts)
-            if wait:
-                msg = questions(sc, wait, head, foot)
-            else:
-                msg = "\n".join([head] + header(sc) + foot)
-            d = send(msg, [])
+            foot = [""] + (["📊 Worked on again after their wrap: %d of %d topics" % (sum(1 for x in per if x), len(per))]
+                           if per else []) + (["💬 Give your answers to the coordinator; it books them."] if wait
+                                              else ["💬 Nothing to answer; nudge the coordinator if one of them matters."])
+            msg, keys = compose(sc, wait, "📋 Topics today: " + ", ".join(facts), others, foot)
+            d = send(msg, keys)          # what the list showed counts as announced
             rc = rc or d
             sent_daily = d == 0
         else:

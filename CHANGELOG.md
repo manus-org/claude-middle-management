@@ -13,7 +13,7 @@ daily digest already carried. Layout per line: headline with the count first, `�
 machine (so a reminder from an unknown machine says where it came from), `🖥️` the project,
 `❓ <topic>: <question>`, `👉 <recommendation>`, `🔗` the page link, `💤` stalled, `✅` done without
 an OK. Inline messages are cut to 3900 chars (Telegram stops at 4096) with a `📎 N more` line.
-Pages (`pageCommand`, more than three) work as before. tests/topics.sh: 140 checks.
+Pages (`pageCommand`, more than three) work as before. Review round 1 (Opus): the daily list with a page keeps its other lines, the first tick of the day sends one message, every line counts against the cut. tests/topics.sh: 143 checks.
 
 ## 0.20.2 - 2026-11-27
 
