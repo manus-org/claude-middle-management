@@ -254,7 +254,8 @@ repositories; the user names them.
 
 15. **Follow-through** (README, "Follow-through"). Ask for `userName` (the name the user
     appears under in "waits on", e.g. their first name; without it only "user" counts),
-    `okBy` (who gives the final OK, default the user), `remindAfterHours` (2) and
+    `okBy` (who gives the final OK, default the user), `remindAfterHours` (2: how long a wait
+    sits before its one reminder) and
     `remindWindow` ("08:00-22:00"), and `pageCommand`: a command that gets a
     pathfinder-schema `questions.json` path as `$1` and prints the page link as its last
     line (without it, more than three due questions go out as one inline digest). Ask for

@@ -16,7 +16,7 @@ Usage:
   topics.py answer [--scope S] --topic K "<text>"     = entry --answered (status unchanged)
   topics.py answer [--scope S] --file ANSWERS.json   books a pathfinder submit (card id = topic key)
   topics.py render [--scope S]    writes <board dir>/<board name>.topics.md
-  topics.py tick [--scope S]      render + the reminder digest + the daily digest
+  topics.py tick [--scope S]      render + each new wait once + the daily full list
   topics.py lint [--scope S]      log entries since the last lint without a `Topic:` line
   topics.py stats [--scope S]     re-opened after wrap: n of m topics
   topics.py migrate --board PATH [--scope S] [--skip N,..]   seed from a hand-made TOPIC TABLE;
@@ -37,12 +37,12 @@ does not know needs --new (typo guard), a derived key creates its topic on the l
 Config (<config dir>/middle-management.json, all optional): notifyCommand (message as $1 and on
 stdin), pageCommand (questions.json path as $1, its last stdout line = the link), userName (who
 counts as the user besides "user"), okBy (who gives the final OK, default the user),
-remindAfterHours (2), remindWindow ("08:00-22:00"). Delivered keys go into the ledger of
+remindAfterHours (2, the wait before a question's one reminder), remindWindow ("08:00-22:00"). Delivered keys go into the ledger of
 morning-ritual step 6, <config dir>/state/morning-ritual/delivered. Env MM_TOPICS_NOW (epoch)
 pins the clock for tests.
 """
 import argparse, contextlib, datetime, difflib, fcntl, functools, glob, hashlib, importlib.util
-import io, json, os, re, subprocess, sys, tempfile, time
+import io, json, os, re, socket, subprocess, sys, tempfile, time
 import scope   # beside this file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +58,7 @@ RESERVED = re.compile(r"(?i)^(status|session|topic|stage|waits on|answered|case|
 TOPIC_LINE = re.compile(r"^\s*[-*]\s*Topic:\s*(\S+)")
 STAMP = re.compile(r"· added: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*$")
 TODO_LINE = re.compile(r"^- (\w{8}-W\d+) · (.*)$")
+MAX_MSG = 3900   # Telegram cuts at 4096; room for the sender's own markup
 
 
 def load(name, file):
@@ -594,25 +595,20 @@ def ledger_key(sc, key):
     return "topic:%s:%s" % (sc, key)
 
 
-def due(sc, st, t):
-    """[(ledger key, card or None, inline lines)] of everything waiting on the user past the threshold."""
-    h, seen, out = hours() * 3600, ledger(), []
-
-    def fresh(lk):
-        last = epoch(seen.get(lk))
-        return last is None or t - last >= h
+def waits(sc, st):
+    """[(ledger key, card, lines, since epoch)] of every open topic waiting on the user, oldest first."""
+    out = []
     for r in sorted(st["topics"].values(), key=lambda r: r.get("since") or r.get("updated") or ""):
         if finished(r) or not waiting_on_user(r):
             continue
         since = epoch(r.get("since") if r.get("waits_on") else r.get("updated"))
-        lk = ledger_key(sc, r["key"])
-        if since is None or t - since < h or not fresh(lk):
+        if since is None:
             continue
         if r.get("waits_on"):
             q, rec, qid = r.get("question", ""), r.get("rec", ""), r["key"] + "-q1"
         else:
             q, rec, qid = "done and reviewed (%s), OK to close it?" % r["review"], "OK", r["key"] + "-ok"
-        lines = ["%s: %s (since %s)" % (r["key"], q, when(since))] + (["Recommended: " + rec] if rec else [])
+        lines = ["❓ %s: %s" % (r["key"], q)] + (["👉 " + rec] if rec else [])
         card = {"ticket": r["key"], "title": "%s: %s" % (r["key"], r.get("headline", "")), "url": "",
                 "priority": "", "asked_at": datetime.datetime.fromtimestamp(since).astimezone().isoformat(),
                 "briefing": "Waiting on you since %s.%s%s" % (
@@ -625,10 +621,30 @@ def due(sc, st, t):
                                "recommendation": {"key": "a", "reason": "the recommendation given with the question"
                                                   if rec else "no recommendation given, comment instead"}}],
                 "after_answers": "topics.py answer --file books each choice or comment"}
-        out.append((lk, card, lines))
-    for k, text, stamp in user_items(sc):
-        if t - stamp >= h and fresh(k):    # the key (8 hex of a session id) stays in the ledger, not the text
-            out.append((k, None, ["%s (since %s)" % (STAMP.sub("", text).strip(), when(stamp))]))
+        out.append((ledger_key(sc, r["key"]), card, lines, since))
+    for k, text, stamp in user_items(sc):   # the key (8 hex of a session id) stays in the ledger, not the text
+        out.append((k, None, ["❓ " + STAMP.sub("", text).strip()], stamp))
+    return out
+
+
+def due(sc, st, t):
+    """[(ledger key, card or None, lines)] of every wait past the threshold that was not announced yet.
+    Each wait is announced once (SHE-556: the same list every 2 h was noise); a question asked again
+    counts from its new since. The full list goes out once a day (cmd_tick)."""
+    h, seen = hours() * 3600, ledger()
+    out = []
+    for lk, card, lines, since in waits(sc, st):
+        last = epoch(seen.get(lk))
+        if t - since >= h and (last is None or last < since):
+            out.append((lk, card, lines))
+    return out
+
+
+def header(sc):
+    """The fact lines under every reminder's headline: the sending machine, the project."""
+    out = ["🤖 " + socket.gethostname()]
+    if sc != "default":
+        out.append("🖥️ " + (sc.rsplit("-", 1)[0] if scope.AUTO.fullmatch(sc) else sc))
     return out
 
 
@@ -662,6 +678,26 @@ def stats_line(sc):
     return "re-opened after wrap: %d of %d topics (median %d entries after the marker)" % (len(re_), len(closed), med)
 
 
+def compose(sc, items, head, others, foot):
+    """(message, keys shown): headline, fact lines, the questions inline (up to three) or one page
+    link, then the other lines; cut from the end to MAX_MSG, the cut ones named in one line."""
+    link = page(sc, items) if len(items) > 3 else None
+    if len(items) > 3 and not link:
+        print("no page (pageCommand missing or failed), inline digest instead")
+    blocks = ([(None, ["", "🔗 " + link])] if link else [(k, [""] + ls) for k, _, ls in items])
+    blocks += [(None, ([""] if i == 0 else []) + [o]) for i, o in enumerate(others)]
+    keys = [k for k, _, _ in items] if link else None
+    cut = 0
+
+    def msg():
+        body = [ln for _, ls in blocks for ln in ls]
+        return "\n".join([head] + header(sc) + body + (["", "📎 %d more in the topics table" % cut] if cut else []) + foot)
+    while blocks and len(msg()) > MAX_MSG:
+        blocks.pop()
+        cut += 1
+    return msg(), keys if keys is not None else [k for k, _ in blocks if k]
+
+
 def cmd_tick(a):
     """Compute under the lock, send without it (a hanging sender must not block `entry`), then
     record what went out under the lock again."""
@@ -675,50 +711,44 @@ def cmd_tick(a):
         if not in_window(t):
             print("outside remindWindow, no reminder")
             return
-        if t - (st.get("last_digest") or 0) >= hours() * 3600 - 300:   # (b) one digest per remindAfterHours
-            digest = due(sc, st, t) or None
-        if st.get("last_daily") != today:                               # (c) once a day
+        digest = due(sc, st, t) or None                                 # (b) each new wait once
+        if st.get("last_daily") != today:                               # (c) once a day, the full list
             open_ = [r for r in st["topics"].values() if not finished(r) and not waiting_on_user(r)]
-            daily = ([r for r in open_ if t - (epoch(r.get("updated")) or t) >= 86400],
+            daily = ([(k, c, ls) for k, c, ls, _ in waits(sc, st)],
+                     [r for r in open_ if t - (epoch(r.get("updated")) or t) >= 86400],
                      [r for r in open_ if r.get("stage") == "done" and not r.get("ok")])
-    sent_digest = sent_daily = False
+            if any(daily):
+                digest = None            # the daily list carries the new ones too: one message, not two
+    sent_daily = False
+    answer = ["", "💬 Give your answers to the coordinator; it books them."]
     if digest:
-        link = page(sc, digest) if len(digest) > 3 else None
-        head = "⏳ %d open point%s for you" % (len(digest), " waits" if len(digest) == 1 else "s wait")
-        if link:
-            msg = "%s\n\nAnswer them on one page: %s" % (head, link)
-        else:
-            msg = "\n".join([head, ""] + [("• " if i == 0 else "  ") + ln for _, _, ls in digest for i, ln in enumerate(ls)]
-                            + ["", "Give your answers to the coordinator; it books them."])
-            if len(digest) > 3:
-                print("no page (pageCommand missing or failed), inline digest instead")
-        rc = send(msg, [k for k, _, _ in digest])
-        sent_digest = rc == 0
+        n = len(digest)
+        msg, keys = compose(sc, digest, "⏳ %d new question%s for you" % (n, "" if n == 1 else "s"), [], answer)
+        rc = send(msg, keys)
     if daily is not None:
-        stale, nook = daily
-        if stale or nook:
-            per = [n for n in stats(sc).values() if n is not None]     # stats_line() in words, for a person
-            lines = ["📋 Topics check: %d stalled, %d done without an OK" % (len(stale), len(nook)), ""]
-            if sc != "default":
-                lines.append("Project: " + (sc.rsplit("-", 1)[0] if scope.AUTO.fullmatch(sc) else sc))
-            lines += ["• %s stalled: %s, last entry %s" % (
+        wait, stale, nook = daily
+        if wait or stale or nook:
+            per = [x for x in stats(sc).values() if x is not None]     # stats_line() in words, for a person
+            facts = [s for s in ("%d wait%s for you" % (len(wait), "s" if len(wait) == 1 else "") if wait else "",
+                                 "%d stalled" % len(stale) if stale else "",
+                                 "%d done without an OK" % len(nook) if nook else "") if s]
+            others = ["💤 %s: %s, last entry %s" % (
                 r["key"], "waits on " + r["waits_on"] if r.get("waits_on") else (r.get("status") or "").replace("-", " "),
                 when(epoch(r.get("updated")) or t)) for r in stale]
-            lines += ["• %s is done: %s" % (r["key"], "reviewed (%s), no OK yet" % r["review"] if r.get("review")
-                                            else "no review yet") for r in nook]
-            lines += [""] + (["Worked on again after their wrap: %d of %d topics." % (sum(1 for n in per if n), len(per))]
-                             if per else []) + ["Nothing to answer; nudge the coordinator if one of them matters."]
-            d = send("\n".join(lines), [])
+            others += ["✅ %s: done, %s" % (r["key"], "reviewed (%s), no OK yet" % r["review"] if r.get("review")
+                                           else "no review yet") for r in nook]
+            foot = [""] + (["📊 Worked on again after their wrap: %d of %d topics" % (sum(1 for x in per if x), len(per))]
+                           if per else []) + (["💬 Give your answers to the coordinator; it books them."] if wait
+                                              else ["💬 Nothing to answer; nudge the coordinator if one of them matters."])
+            msg, keys = compose(sc, wait, "📋 Topics today: " + ", ".join(facts), others, foot)
+            d = send(msg, keys)          # what the list showed counts as announced
             rc = rc or d
             sent_daily = d == 0
         else:
             sent_daily = True
-    if sent_digest or sent_daily:
+    if sent_daily:
         with locked(sc) as st:
-            if sent_digest:
-                st["last_digest"] = t
-            if sent_daily:
-                st["last_daily"] = today
+            st["last_daily"] = today
     sys.exit(rc)
 
 
