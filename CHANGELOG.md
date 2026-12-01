@@ -14,7 +14,9 @@ step 7 and `tests/morning-t3.sh` follow.
 
 The ritual runs only on the user's word, so a coordinator that took the seat this morning (marker
 written at or after the new config key `morningSeatFrom`, `HH:MM`, default `05:00`; a night
-coordinator's claim before it does not count) stands the trigger down too, ritual stamp or not; a
+coordinator's claim before it does not count, nor does one since it by a thread this chain started,
+the morning thread's or a daytime takeover's: the holder named `claimed` in `morning-t3/status` or
+`revive-t3/status`) stands the trigger down too, ritual stamp or not; a
 re-claim by the holder rewrites the marker and counts. The watchdog is quiet then as well, unless the
 trigger posted today (the morning thread's own claim writes the marker). A plain `claim` now offers
 the ritual on the user's word instead of telling the session to run it (`claim --morning` still runs

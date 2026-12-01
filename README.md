@@ -688,7 +688,9 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    stamped today, by the ritual or the headless run) or whose seat a coordinator took this morning
    (marker written at or after `morningSeatFrom`; the ritual runs only on your word, so a coordinator
    you work with already needs no second one; a night coordinator's claim before the cut does not
-   count) needs no new coordinator: after the config checks and before the probe the trigger sets the
+   count, nor does one since the cut by a thread this chain started, the morning thread's or a
+   daytime takeover's: the holder named `claimed` in `morning-t3/status` or `revive-t3/status`)
+   needs no new coordinator: after the config checks and before the probe the trigger sets the
    status `skipped` and exits 0, with no probe, POST or notify (never with `--revive`); the same
    check after a usage-limit wait ends in `skipped` with one notify. Otherwise it POSTs `{"from":"morning-t3","date":…}` to the T3 webhook task
    whose URL sits in `morningTaskUrlFile`; without `morningTakeover.allowed` it posts nothing and
@@ -748,9 +750,11 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    default). Quiet when the ritual window was stamped today (`<seat dir>/morning-ritual/window`,
    ritual step 7), whoever holds the seat, or when the marker was written since `morningSeatFrom` and
    the trigger did not post today (the morning thread's own claim writes the marker, so a thread that
-   claimed but did not finish its ritual still alarms), or when the trigger cancelled itself or stood down
+   claimed but did not finish its ritual still alarms; a daytime takeover's claim does not count
+   either, as for the trigger), or when the trigger cancelled itself or stood down
    (`skipped`) today, or still waits. Otherwise exit 1 with its cause (the ritual has not run; plus
-   "no coordinator has taken the seat today" when the marker is old) → the same alarm.
+   "no coordinator has taken the seat since 05:00", with your `morningSeatFrom`, when the marker is
+   older than the cut) → the same alarm.
 
 With [scopes](#scopes), `morningRoot` names the folder of the T3 project the morning task runs in;
 its seat is the one served (required with `scopeMode: "per-root"`). Holidays are not skipped:
