@@ -1,9 +1,9 @@
 # middle-management plugin: USER unit template, started by orch-morning-watchdog.timer, never
-# enabled itself. One check (scripts/morning-t3.sh --check): did a coordinator claim the seat and
-# stamp the morning ritual today? If not, it fails with its cause on file and the OnFailure= alarm
+# enabled itself. One check (scripts/morning-t3.sh --check): did the morning ritual run today (its
+# stamp is from today, whoever holds the seat)? Quiet then. If not, it fails with its cause on file and the OnFailure= alarm
 # sends it (with the notifyFallbackCommand route). /middle-management-setup step 7b installs it.
 [Unit]
-Description=middle-management: morning watchdog - was the seat claimed and the ritual run today?
+Description=middle-management: morning watchdog - did the morning ritual run today?
 OnFailure=unit-failure-alarm@%n.service
 
 [Service]

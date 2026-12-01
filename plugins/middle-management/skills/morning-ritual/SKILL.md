@@ -1,6 +1,6 @@
 ---
 name: morning-ritual
-description: The coordinator's morning ritual — messages delta, repo state, wrap audit of yesterday's sessions, open-items sweep into the board, machine cleanup (stale dev servers, merged worktrees, dead watchers), your user's open to-do list, day plan for your user. Use when the user says "morning ritual" / "Morgenroutine" / "start my day", opens the day with a status ask, or a fresh coordinator session starts its first morning. Step 6 alone (the user's to-do list, delta since the last delivery) when the user asks "todo list", "my open to-dos", "meine offenen To-Dos" or "Was sind meine offenen To-Dos", and as part of a seat takeover when no headless ritual delivered it this morning. Coordinator sessions only — run this ONLY when the middle-management role hook says ORCHESTRATOR; in a worker session, point the user at the coordinator instead (exceptions: the unattended run started by the plugin's scripts/morning-headless.sh, whose prompt says so, which reads and reports only; and the T3 morning thread started by scripts/morning-t3.sh, which claims the seat first with claim --morning).
+description: The coordinator's morning ritual — messages delta, repo state, wrap audit of yesterday's sessions, open-items sweep into the board, machine cleanup (stale dev servers, merged worktrees, dead watchers), your user's open to-do list, day plan for your user. Use when the user says "morning ritual" / "Morgenroutine" / "start my day", opens the day with a status ask, or a fresh coordinator session starts its first morning. Step 6 alone (the user's to-do list, delta since the last delivery) when the user asks "todo list", "my open to-dos", "meine offenen To-Dos" or "Was sind meine offenen To-Dos", and in a seat takeover when no headless ritual delivered it this morning, on your user's word (only the T3 morning thread runs it by itself). Coordinator sessions only — run this ONLY when the middle-management role hook says ORCHESTRATOR; in a worker session, point the user at the coordinator instead (exceptions: the unattended run started by the plugin's scripts/morning-headless.sh, whose prompt says so, which reads and reports only; and the T3 morning thread started by scripts/morning-t3.sh, which claims the seat first with claim --morning).
 ---
 
 # Coordinator morning ritual
@@ -219,8 +219,9 @@ board. Ownership below 75% certain → leave it, list it under "unclear" in the 
 
 Also on its own: "todo list", "my open to-dos", "meine offenen To-Dos", "Was sind meine offenen
 To-Dos" — run this step alone and answer with its result. A coordinator that takes the seat in the
-morning runs it too when the headless ritual did not deliver today (no `window` file from today, or
-your user says nothing arrived).
+morning offers it when the headless ritual did not deliver today (no `window` file from today, or
+your user says nothing arrived) and runs it on your user's word; only the morning thread
+(`claim --morning`) runs it by itself.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/open-items.py" todo          # new since the last delivery
@@ -258,5 +259,5 @@ to-do list. Lead with the delta; reference docs by path instead of retelling the
 
 Once it is out, stamp the window for the next ritual:
 `mkdir -p "<state dir>/morning-ritual" && date +%s > "<state dir>/morning-ritual/window"` (step 1 names `<state dir>`).
-The morning watchdog (`morning-t3.sh --check`) reads this stamp together with the seat marker: a
-morning thread that never gets here raises its alarm.
+The morning watchdog (`morning-t3.sh --check`) reads this stamp: a morning without it raises its alarm, a day with it is quiet. The
+morning trigger (`morning-t3.sh`) also stands down on a day whose stamp exists.

@@ -851,7 +851,8 @@ Optional (setup step 7): `scripts/morning-headless.sh` on a weekday 07:30 timer 
 
 - **Did it deliver?** `<config dir>/state/morning-ritual/window` carries today's time → yes, and the
   to-dos it sent are in `…/delivered`, so step 6 lists only what came after. No stamp from today →
-  run the ritual yourself, step 6 included, as part of taking the seat.
+  offer the ritual (step 6 included) to your user and run it on their word; only the morning thread
+  (`claim --morning`) runs it by itself.
 - **"Nothing new since <time>, so no morning report today"** means nothing moved (session log,
   board, drops, repo commits) and no model ran; it is not a failure.
 - **A failure** arrives as `No morning report today: <cause in words>` (usage limit, login refused,

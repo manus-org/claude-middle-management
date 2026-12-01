@@ -54,6 +54,7 @@ Schema (setup adds no other key):
   "morningTakeover": { "allowed": false, "okBy": "" },
   "morningTaskUrlFile": "~/.config/t3-threads/morning-task-url",
   "morningWaitUntil": "09:30",
+  "morningSeatFrom": "05:00",
   "morningRoot": "/abs/path/project",
   "reviveTakeover": { "allowed": false, "okBy": "" },
   "reviveTaskUrlFile": "~/.config/t3-threads/revive-task-url",
@@ -282,6 +283,8 @@ repositories; the user names them.
     when the user says so in this conversation, in their words: this key IS their standing word that
     the morning thread may take the seat of an asleep coordinator without asking. Then
     `morningWaitUntil` (latest time the trigger waits out a usage limit, default `09:30`),
+    `morningSeatFrom` (a coordinator that took the seat from this time on stands the morning start
+    down, default `05:00`),
     `morningTaskUrlFile` (only for another path than the default) and, with `scopes` or
     `scopeMode`, `morningRoot` = the folder of the T3 project the morning task runs in (required
     with `per-root`). Then offer step 7b instead of step 7.
@@ -628,7 +631,10 @@ A `morningWaitUntil` later than two hours after the trigger time needs a longer
 `TimeoutStartSec=` in `orch-morning-t3.service`. Then tell the user, in plain text: a test is
 `systemctl --user start orch-morning-t3.service` and opens a real morning thread in T3 (offer it,
 run it only on their yes; it passes when that thread shows "Workspace ready", a 202 alone proves
-nothing); holidays are not skipped (disarm with
+nothing). On a day with today's ritual stamp, or whose seat a coordinator took at or after
+`morningSeatFrom`, the trigger stands down (status `skipped`, no thread);
+the test is then `MM_MORNING_FORCE=1 bash "$MR/morning-t3.sh"` (the installed copy, `$MR`
+from the block above); holidays are not skipped (disarm with
 `systemctl --user disable --now orch-morning-t3.timer orch-morning-watchdog.timer`, never run that
 here unasked); the copy is refreshed at the first session start after a plugin update (re-run
 this step only when the CHANGELOG says so).

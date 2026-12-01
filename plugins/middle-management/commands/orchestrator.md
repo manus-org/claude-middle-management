@@ -44,9 +44,9 @@ the marker that decides which one.
      (`/middle-management:wrap`) in the holder's session creates it; README, "The session log". Asking the holder to release the seat stays the route for one that
      is live and still working, and for one idle less than that: its prompt cache is warm, so the
      message costs it almost nothing.
-   - when `claim` prints "No morning ritual was delivered today": run the
-     `middle-management:morning-ritual` skill now, step 6 (the user's to-do list) at least, before
-     anything else — issue #2, the first coordinator of the day delivers what the headless run did not.
+   - when `claim` prints "No morning ritual was delivered today": offer your user the
+     `middle-management:morning-ritual` skill (or step 6 alone, the to-do list) and run it on their
+     word, not on your own. Only the morning thread (`claim --morning`) runs it by itself.
    - on `EXPIRED SEAT`: nothing of the holder moved for `MM_EXPIRED_SEAT_MIN` (default 360
      minutes), so the seat was taken without its closing line and the holder's wrap entry was
      backfilled into the session log (`BACKFILLED:` names the file) and its open-items drop got a

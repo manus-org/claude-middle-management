@@ -5,8 +5,8 @@
 #   stale-marker hint printed by hooks/session-role.sh, tests/run.sh, tests/t3-seat.sh.
 #   The sidecar it writes is read by hooks/t3-report.sh, hooks/session-role.sh, scripts/t3-wake.sh,
 #   scripts/t3-watch.py, scripts/peer-state.py and scripts/orch-heartbeat.sh.
-#   The marker it writes is read by hooks/session-role.sh and scripts/morning-t3.sh (--check: claimed
-#   today?); the wrap entry it backfills on an expired seat or a morning / daytime takeover (claim
+#   The marker it writes is read by hooks/session-role.sh and scripts/morning-t3.sh (--check: names it in the
+#   alarm text when the ritual did not run); the wrap entry it backfills on an expired seat or a morning / daytime takeover (claim
 #   --morning, claim --revive) is read by scripts/peer-state.py. claim --revive writes
 #   <seat dir>/revive-t3/status, read by scripts/t3-watch.py, scripts/t3-inbox.py and hooks/t3-report.sh. orchestrator.t3.previous.json (morning takeover) is read by t3-bind
 #   and status here only.
@@ -520,14 +520,19 @@ case "${1:-status}" in
       if [ -n "$HSCOPE" ]; then moved_note
       else echo "(The previous holder is no longer running — marker taken over.)"; fi
     fi
-    # Issue #2: the first coordinator of the day delivers the ritual (the user's to-do list at least)
-    # when the headless run did not. The window is the epoch of the last delivered ritual.
+    # Issue #2, changed in 0.20.4 (the user: "ritual only on my word"): the morning thread (--morning)
+    # runs the ritual itself; a plain claim only OFFERS it, on the user's word, when the headless run
+    # did not deliver it. The window is the epoch of the last delivered ritual.
     # With scopes the window is this seat's scope's (<scope state dir>/morning-ritual/window); for
     # the default scope that is <config dir>/state/morning-ritual/window, as without scopes.
     WIN="$(cat "$(dirname "$MARKER")/morning-ritual/window" 2>/dev/null)"; case "$WIN" in ''|*[!0-9]*) WIN=0 ;; esac
     MIDNIGHT=$(( $(date +%s) - 10#$(date +%H) * 3600 - 10#$(date +%M) * 60 - 10#$(date +%S) ))
     if [ "$WIN" -lt "$MIDNIGHT" ] && [ -z "$REVIVE" ]; then   # --revive: no ritual, the answers first
-      echo "No morning ritual was delivered today — run middle-management:morning-ritual now (step 6, your user's to-do list, at least)."
+      if [ -n "$MORNING" ]; then
+        echo "No morning ritual was delivered today — run middle-management:morning-ritual now (step 6, your user's to-do list, at least)."
+      else
+        echo "No morning ritual was delivered today: offer it to your user (middle-management:morning-ritual, or step 6 alone for the to-do list); run it on their word."
+      fi
     fi
     # 0.18.0, default since 0.19.0 (README, configuration list): the rule for the coordinator's
     # model, on every claim. Absent/null = the shipped default; "" or blank = off (like handoverTokens 0).

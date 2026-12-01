@@ -603,6 +603,7 @@ assert_has "the backfill quotes the last line it read" "- Its last line: $NOT_WR
 assert_has "the holder's drop gets a backfilled WRAPPED line" "- WRAPPED" "$(tail -1 "$H/.claude/open-items/sess-bet-session-notes.md")"
 assert_has "...naming who backfilled it" "backfilled by alpha" "$(tail -1 "$H/.claude/open-items/sess-bet-session-notes.md")"
 assert_has "a claim on a day without a delivered ritual says to run it (r1 m9)" "No morning ritual was delivered today" "$OUT"
+assert_has "...a plain claim only offers it, on the user's word" "run it on their word" "$OUT"
 
 holder_wrote "$NOT_WRAPPED" 400 in-progress
 OUT="$(claim_alpha)"; RC=$?

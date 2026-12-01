@@ -25,6 +25,12 @@
 #                                 retries on a later tick); no watchdog.
 #
 # Trigger, in order:
+#  0. Stand-down (morning only, never --revive): the ritual stamp <seat dir>/morning-ritual/window is
+#     from today (the ritual or morning-headless.sh ran), OR a coordinator took the seat this morning
+#     (marker written at or after morningSeatFrom, config HH:MM, default 05:00: the user starts the
+#     ritual on their word; a night coordinator's claim before the cut does not count) -> status
+#     "skipped", exit 0: no probe, no POST, no notify. Checked after the config checks (a broken setup still alarms) and once more
+#     after a usage-limit wait (then with one notify, as the user got the "waits" notice).
 #  1. Limit wait. Probe `claude -p ok` (no tools, no MCP, no settings). Limited (429 text, or no answer
 #     within MM_MORNING_PROBE_SEC: a limited login retries and hangs) -> one notify, probe again every
 #     MM_MORNING_RETRY_SEC until morningWaitUntil (config, default 09:30); still limited then -> one
@@ -35,14 +41,16 @@
 #     morningTaskUrlFile (mode 600; default ~/.config/t3-threads/morning-task-url). The local twin of a
 #     relay URL first, as in t3-wake.sh. HTTP 202 = the thread is started: status "posted <epoch>".
 #     Anything else -> cause file, exit 1 -> OnFailure=unit-failure-alarm@%n.service.
-# Watchdog (--check): quiet when today's ritual window is stamped AND the seat marker was written
-#   today (a coordinator claimed it), or when the trigger cancelled itself today (it already said
-#   why), or when it is still waiting (its pid is alive). Otherwise cause file + exit 1 -> the alarm.
+# Watchdog (--check): quiet when today's ritual window is stamped (whoever holds the seat), or when
+#   the marker was written since morningSeatFrom and the trigger did not post today (a morning thread
+#   that claimed but did not finish its ritual must still alarm), or when the trigger cancelled itself
+#   or stood down today ("cancelled", "skipped"), or when it is still waiting (its pid is alive). Otherwise cause file + exit 1 -> the alarm, naming what is missing.
 #
 # Env (optional): T3W_NOW (epoch for the status stamp; t3-watch.py's test seam, handed on by its tick),
 #   MM_MORNING_UNIT (this unit's name, for the cause file; unset = a manual run, no
 #   cause file), MM_MORNING_WAIT_UNTIL (HH:MM, wins over the config key: a late manual run),
-#   MM_MORNING_RETRY_SEC (600), MM_MORNING_PROBE_SEC (60), MM_MORNING_MODEL (the probe's model).
+#   MM_MORNING_FORCE (any value: skip both stand-down conditions, so a by-hand test on a day
+#   whose ritual ran or whose seat is taken still opens a thread), MM_MORNING_RETRY_SEC (600), MM_MORNING_PROBE_SEC (60), MM_MORNING_MODEL (the probe's model).
 # The webhook URL is a capability into a full-access thread: it never reaches argv, stdout, stderr,
 # the status file or a log line. curl reads it from a process substitution.
 set -uo pipefail
@@ -106,6 +114,42 @@ mkdir -p "$STATE" || fail "it cannot create its state folder" "Check the folder'
 # One line: date, state, epoch, pid. Read by t3-watch.py and --check; never carries the URL.
 setstatus() { printf '%s\t%s\t%s\t%s\n' "$TODAY" "$1" "${T3W_NOW:-$(date +%s)}" "$$" > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"; }
 midnight() { echo $(( $(date +%s) - 10#$(date +%H) * 3600 - 10#$(date +%M) * 60 - 10#$(date +%S) )); }
+# The seat cut: a coordinator who took the seat since morningSeatFrom (HH:MM, default 05:00) today is
+# working already; a claim before it (a night coordinator handing over at 01:00) does not count.
+# Called where the config is read, never in a subshell (fail exits).
+seat_cut() {
+  SEAT_FROM="$(cfg '.morningSeatFrom // "05:00"')"
+  SEAT_CUT="$(date -d "$TODAY $SEAT_FROM" +%s 2>/dev/null)" \
+    || fail "the seat cut in the config is no time of day" "Set morningSeatFrom to HH:MM, then start it again:" "$RERUN" "morningSeatFrom \"$SEAT_FROM\""
+}
+seat_marker_fresh() { local mt=0; [ -s "$MARKER" ] && mt="$(stat -c %Y "$MARKER" 2>/dev/null || echo 0)"; [ "$mt" -ge "$SEAT_CUT" ]; }
+# A coordinator took the seat this morning: a fresh marker, unless its holder is a thread this chain
+# started and that only claimed today (the morning thread's claim --morning, a daytime takeover's
+# claim --revive: column 5 of a "claimed" status line, orchestrator.sh): neither means "working".
+# CLAIMERS: holders of "claimed" status lines claimed since the cut (column 3 = the claim time; a revive
+# post keeps its own date in column 1). Read once before the probe loop: the trigger rewrites its status.
+read_claimers() {
+  local f d st at _b id; CLAIMERS=""
+  for f in "$SDIR/revive-t3/status" "$SDIR/morning-t3/status"; do
+    [ -f "$f" ] || continue
+    IFS=$'\t' read -r d st at _b id < "$f"
+    case "$at" in ''|*[!0-9]*) at=0 ;; esac
+    [ "$st" = claimed ] && [ "$at" -ge "$SEAT_CUT" ] && CLAIMERS="$CLAIMERS $id "
+  done
+}
+seat_taken_today() {
+  local h; h="$(head -1 "$MARKER" 2>/dev/null)"
+  seat_marker_fresh || return 1
+  case "$CLAIMERS" in *" $h "*) [ -n "$h" ] && return 1 ;; esac
+  return 0
+}
+# Why the morning start has nothing to do: SKIP_NOW (trigger line), SKIP_WAIT (after-wait notice).
+skip_why() {
+  if ritual_ran_today; then SKIP_NOW="the morning ritual already ran today"; SKIP_WAIT="the morning ritual ran"
+  else SKIP_NOW="a coordinator already took the seat this morning"; SKIP_WAIT="a coordinator took the seat"; fi
+}
+# The ritual stamp (morning-ritual step 7, morning-headless.sh): true when it was written today.
+ritual_ran_today() { local w; w="$(cat "$SDIR/morning-ritual/window" 2>/dev/null)"; case "$w" in ''|*[!0-9]*) w=0 ;; esac; [ "$w" -ge "$(midnight)" ]; }
 
 # --------------------------------------------------------------------------------- watchdog --
 if [ "${1:-}" = --check ]; then
@@ -114,16 +158,18 @@ if [ "${1:-}" = --check ]; then
   if [ "$SD" = "$TODAY" ]; then
     case "$SS" in
       cancelled) echo "morning-t3 --check: the trigger cancelled itself today; it said why"; exit 0 ;;
+      skipped)   echo "morning-t3 --check: the trigger stood down today; it said why"; exit 0 ;;
       waiting)   kill -0 "$SP" 2>/dev/null && { echo "morning-t3 --check: the trigger still waits for the usage limit"; exit 0; } ;;
     esac
   fi
-  M0="$(midnight)"
-  WIN="$(cat "$SDIR/morning-ritual/window" 2>/dev/null)"; case "$WIN" in ''|*[!0-9]*) WIN=0 ;; esac
-  MT=0; [ -s "$MARKER" ] && MT="$(stat -c %Y "$MARKER" 2>/dev/null || echo 0)"
-  MISSING=""
-  [ "$MT" -ge "$M0" ] || MISSING="no coordinator has taken the seat today"
-  [ "$WIN" -ge "$M0" ] || MISSING="${MISSING:+$MISSING, and }the morning ritual has not run today"
-  [ -z "$MISSING" ] && { echo "morning-t3 --check: claimed and ritual stamped today"; exit 0; }
+  ritual_ran_today && { echo "morning-t3 --check: the morning ritual ran today"; exit 0; }
+  seat_cut; read_claimers
+  # A coordinator working since the cut is enough, unless it is the morning thread itself (the
+  # trigger posted today: its own claim writes the marker, and that thread must finish its ritual).
+  POSTED=""; [ "$SD" = "$TODAY" ] && case "$SS" in posted|claimed|refused) POSTED=1 ;; esac
+  [ -z "$POSTED" ] && seat_taken_today && { echo "morning-t3 --check: a coordinator took the seat this morning"; exit 0; }
+  MISSING="the morning ritual has not run today"
+  seat_marker_fresh || MISSING="no coordinator has taken the seat since $SEAT_FROM, and $MISSING"
   if [ "$SD" = "$TODAY" ]; then
     case "$SS" in
       posted)  TRIG="The morning start sent its request, but the morning thread did not take the seat." ;;
@@ -171,6 +217,15 @@ DEADLINE="$(date -d "$TODAY $WAIT_UNTIL" +%s 2>/dev/null)" \
   || fail "the wait deadline in the config is no time of day" "Set morningWaitUntil to HH:MM, then start it again:" "$RERUN" "morningWaitUntil \"$WAIT_UNTIL\""
 RETRY="${MM_MORNING_RETRY_SEC:-600}"; PROBE_SEC="${MM_MORNING_PROBE_SEC:-60}"
 HOLDER0="$(head -1 "$MARKER" 2>/dev/null)"
+
+[ -n "$REVIVE" ] || { seat_cut; read_claimers; }
+# Step 0: a day whose ritual already ran, or whose seat a coordinator took this morning, needs no new
+# coordinator (morning only; --revive is for an answer that waits). Another reason: one more || here.
+if [ -z "$REVIVE" ] && [ -z "${MM_MORNING_FORCE:-}" ] && { ritual_ran_today || seat_taken_today; }; then
+  skip_why; setstatus skipped
+  echo "morning-t3: $SKIP_NOW, nothing to start"
+  exit 0
+fi
 
 probe() {  # PROBE = free | limited | unclear (+ WHY)
   local out rc
@@ -230,6 +285,13 @@ if [ -n "$WAITED" ]; then
     notify "🟡 No new morning coordinator needed: another session took the seat while it waited, so the morning ritual is up to that one." \
       || fail "another session took the seat while it waited" "Nothing to do: the morning ritual is up to that session." "" "the usual notice could not be sent"
     echo "morning-t3: cancelled, the seat changed hands during the wait"
+    exit 0
+  fi
+  if [ -z "$REVIVE" ] && [ -z "${MM_MORNING_FORCE:-}" ] && { ritual_ran_today || seat_taken_today; }; then
+    skip_why; setstatus skipped
+    notify "🟡 No new morning coordinator needed: $SKIP_WAIT while it waited." \
+      || fail "$SKIP_WAIT while it waited" "Nothing to do: no new morning coordinator is needed." "" "the usual notice could not be sent"
+    echo "morning-t3: skipped, $SKIP_WAIT during the wait"
     exit 0
   fi
   if [ "$PROBE" = free ]; then
