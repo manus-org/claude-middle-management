@@ -631,7 +631,8 @@ A `morningWaitUntil` later than two hours after the trigger time needs a longer
 `TimeoutStartSec=` in `orch-morning-t3.service`. Then tell the user, in plain text: a test is
 `systemctl --user start orch-morning-t3.service` and opens a real morning thread in T3 (offer it,
 run it only on their yes; it passes when that thread shows "Workspace ready", a 202 alone proves
-nothing). On a day with today's ritual stamp the trigger stands down (status `skipped`, no thread);
+nothing). On a day with today's ritual stamp, or whose seat a coordinator took at or after
+`morningSeatFrom`, the trigger stands down (status `skipped`, no thread);
 the test is then `MM_MORNING_FORCE=1 bash "$MR/morning-t3.sh"` (the installed copy, `$MR`
 from the block above); holidays are not skipped (disarm with
 `systemctl --user disable --now orch-morning-t3.timer orch-morning-watchdog.timer`, never run that

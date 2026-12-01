@@ -219,8 +219,9 @@ board. Ownership below 75% certain → leave it, list it under "unclear" in the 
 
 Also on its own: "todo list", "my open to-dos", "meine offenen To-Dos", "Was sind meine offenen
 To-Dos" — run this step alone and answer with its result. A coordinator that takes the seat in the
-morning runs it too when the headless ritual did not deliver today (no `window` file from today, or
-your user says nothing arrived).
+morning offers it when the headless ritual did not deliver today (no `window` file from today, or
+your user says nothing arrived) and runs it on your user's word; only the morning thread
+(`claim --morning`) runs it by itself.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/open-items.py" todo          # new since the last delivery
