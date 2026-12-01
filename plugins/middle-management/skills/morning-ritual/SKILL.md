@@ -258,5 +258,5 @@ to-do list. Lead with the delta; reference docs by path instead of retelling the
 
 Once it is out, stamp the window for the next ritual:
 `mkdir -p "<state dir>/morning-ritual" && date +%s > "<state dir>/morning-ritual/window"` (step 1 names `<state dir>`).
-The morning watchdog (`morning-t3.sh --check`) reads this stamp together with the seat marker: a
-morning thread that never gets here raises its alarm.
+The morning watchdog (`morning-t3.sh --check`) reads this stamp: a morning without it raises its alarm, a day with it is quiet. The
+morning trigger (`morning-t3.sh`) also stands down on a day whose stamp exists.

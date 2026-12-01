@@ -113,7 +113,7 @@ registry) — if it says nothing at all, the hooks are not armed yet: restart th
 | T3 watcher | systemd user timer (optional, Linux) | Every 10 minutes, no model: usage limits (with a retry), clicks pending, stuck runs, lost reports, an open handover, a folder without coordinator, and the topics tick. Installed by setup step 8. |
 | Follow-through | script + timer tick | `scripts/topics.py` is the one writer of a topic's state: it appends the session-log entry and keeps a table `<board>.topics.md`, a reminder digest and a daily digest, so no topic drops out of sight before it is done, reviewed and OK'd. See [Follow-through](#follow-through). |
 | `work-packages` skill + two hooks | skill, PreToolUse + SubagentStop hooks | Every sub-agent writes its package list into a report file first and appends each result at once, so a sub-agent that dies at 99 % leaves its work behind. A prompt without a `Report file:` line is refused; a sub-agent that ends without touching its report is held once. See [Sub-agents](#sub-agents). |
-| Morning coordinator (T3) | systemd user timers (optional, Linux, T3 Code) | Weekdays 07:30: waits out a usage limit, then starts a fresh, visible coordinator thread through a T3 webhook task; the thread takes the seat with `claim --morning` (allowed by the user's standing word in `morningTakeover`), settles the night's coordinator without waking it, runs the ritual and waits for you. A watchdog at 08:15 alarms when nobody claimed. Setup step 7b; see [Morning coordinator in T3 Code](#morning-coordinator-in-t3-code). |
+| Morning coordinator (T3) | systemd user timers (optional, Linux, T3 Code) | Weekdays 07:30: waits out a usage limit, then starts a fresh, visible coordinator thread through a T3 webhook task; the thread takes the seat with `claim --morning` (allowed by the user's standing word in `morningTakeover`), settles the night's coordinator without waking it, runs the ritual and waits for you. A day whose ritual already ran is skipped. A watchdog at 08:15 alarms when the ritual has not run. Setup step 7b; see [Morning coordinator in T3 Code](#morning-coordinator-in-t3-code). |
 | Guard canary | systemd user timer (optional, Linux) | Hourly: the config is valid, the plugin enabled, its guard hooks registered and not wired twice, and the direct deny probes deny; once a day a headless model probe proves the CLI still loads the hooks. Alarms through the failure alarm. Setup step 9; see [Guard canary](#guard-canary). |
 | Reply timestamp, intent check | UserPromptSubmit hooks (optional) | `replyTimestamp`: the literal `[HH:MM]` prefix for every reply. `intentCheck`: an intent reminder in front of prompts that read like a work order. Both off by default; see [Optional prompt hooks](#optional-prompt-hooks). |
 | `self-wakeup` skill | skill | Waiting on the user without stalling: escalating self-wakeups, one nudge through `notifyCommand`, and proceeding alone only on a safe, reversible default it is at least 75 % sure of. |
@@ -684,14 +684,18 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    tools, no MCP). Usage-limited → one notify, a probe every 10 minutes (`MM_MORNING_RETRY_SEC`)
    until `morningWaitUntil` (default `09:30`; `MM_MORNING_WAIT_UNTIL` wins for a late manual run),
    then one "cancelled" notify; free after the wait → one notify. A seat that changed hands during
-   the wait cancels the run. Then it POSTs `{"from":"morning-t3","date":…}` to the T3 webhook task
+   the wait cancels the run. A day whose ritual already ran (`<seat dir>/morning-ritual/window`
+   stamped today, by the ritual or the headless run) needs no new coordinator: after the config
+   checks and before the probe the trigger sets the status `skipped` and exits 0, with no probe,
+   POST or notify (never with `--revive`); the same check after a usage-limit wait ends in `skipped`
+   with one notify. Otherwise it POSTs `{"from":"morning-t3","date":…}` to the T3 webhook task
    whose URL sits in `morningTaskUrlFile`; without `morningTakeover.allowed` it posts nothing and
    alarms instead (the thread could only be refused) (default `~/.config/t3-threads/morning-task-url`, mode 600,
    never printed; the local twin of a relay URL first, at `t3Url`). HTTP 202 = the thread was
    created, not that it got going (see the workspace note below). Anything
    else → exit 1 with a cause file (the relay is tried after the local twin only when the twin
    could not be reached or answered 404/405: any other answer may already have started the thread) → `OnFailure=unit-failure-alarm@%n.service`. State:
-   `<seat dir>/morning-t3/status` (`<date> <posted|waiting|cancelled|failed> <epoch> <pid>`).
+   `<seat dir>/morning-t3/status` (`<date> <posted|waiting|cancelled|skipped|failed> <epoch> <pid>`).
 2. **The webhook task** opens the thread. A script cannot create T3 tasks, so a T3 thread creates
    it once: `schedule_task` with `{"type": "webhook"}` and `bindToCurrentThread: false` (each request
    = a fresh top-level thread), a fixed prompt (setup step 7b prints it; no `{{body…}}`
@@ -709,7 +713,7 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    task > Workspace "Use the project checkout" (`{"type":"root"}`) > save. Saving keeps the webhook
    token; never click rotate (the stored URL would go stale). Any later `update_scheduled_task` call
    that passes `bindToCurrentThread` resets the workspace to worktree: check it again after one.
-   Test: run `morning-t3.sh` by hand with `MM_MORNING_WAIT_UNTIL` set late while a live coordinator
+   Test: run `morning-t3.sh` by hand (on a day whose ritual already ran, with `MM_MORNING_IGNORE_RITUAL=1`, else it stands down) with `MM_MORNING_WAIT_UNTIL` set late while a live coordinator
    holds the seat; it passes when the new thread shows "Workspace ready", `claim --morning` prints
    `BUSY` or `REFUSED`, and the status file turns `refused`.
 3. **Morning takeover** (`orchestrator.sh claim --thread <id> --morning`). Allowed by the config
@@ -739,9 +743,10 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    ([A fresh coordinator by day](#a-fresh-coordinator-by-day)) has the same two holds off
    `revive-t3/status`, told by the post's age rather than its date.
 5. **Watchdog** (`morning-t3.sh --check`, `orch-morning-watchdog.timer`, weekdays 08:15 by
-   default). Quiet when today the seat marker was written (a coordinator claimed it) AND the ritual
-   window was stamped (`<seat dir>/morning-ritual/window`, ritual step 7), or when the trigger
-   cancelled itself today or still waits. Otherwise exit 1 with its cause → the same alarm.
+   default). Quiet when the ritual window was stamped today (`<seat dir>/morning-ritual/window`,
+   ritual step 7), whoever holds the seat, or when the trigger cancelled itself or stood down
+   (`skipped`) today, or still waits. Otherwise exit 1 with its cause (the ritual has not run; plus
+   "no coordinator has taken the seat today" when the marker is old) → the same alarm.
 
 With [scopes](#scopes), `morningRoot` names the folder of the T3 project the morning task runs in;
 its seat is the one served (required with `scopeMode: "per-root"`). Holidays are not skipped:

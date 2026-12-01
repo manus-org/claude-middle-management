@@ -5,8 +5,8 @@
 #   stale-marker hint printed by hooks/session-role.sh, tests/run.sh, tests/t3-seat.sh.
 #   The sidecar it writes is read by hooks/t3-report.sh, hooks/session-role.sh, scripts/t3-wake.sh,
 #   scripts/t3-watch.py, scripts/peer-state.py and scripts/orch-heartbeat.sh.
-#   The marker it writes is read by hooks/session-role.sh and scripts/morning-t3.sh (--check: claimed
-#   today?); the wrap entry it backfills on an expired seat or a morning / daytime takeover (claim
+#   The marker it writes is read by hooks/session-role.sh and scripts/morning-t3.sh (--check: names it in the
+#   alarm text when the ritual did not run); the wrap entry it backfills on an expired seat or a morning / daytime takeover (claim
 #   --morning, claim --revive) is read by scripts/peer-state.py. claim --revive writes
 #   <seat dir>/revive-t3/status, read by scripts/t3-watch.py, scripts/t3-inbox.py and hooks/t3-report.sh. orchestrator.t3.previous.json (morning takeover) is read by t3-bind
 #   and status here only.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.4 - 2026-12-01
+
+**The morning trigger stands down on a day whose ritual already ran.** `scripts/morning-t3.sh`
+checks the ritual stamp (`<seat dir>/morning-ritual/window`, written by ritual step 7 and by
+`morning-headless.sh`) after its config checks: stamped today -> status `skipped`, exit 0, no limit
+probe, no POST, no notify. The same check runs after a usage-limit wait, there with one notify
+(the user already got the "waits" notice). `--revive` is not affected. `MM_MORNING_IGNORE_RITUAL=1`
+(any value) skips both checks, for a by-hand test on a day whose ritual ran. The watchdog (`--check`)
+is quiet on `skipped` and now whenever the ritual is stamped today, whoever holds the seat (before:
+also needed a seat marker written today); its alarm still names what is missing. README, ritual
+step 7 and `tests/morning-t3.sh` follow.
+
 ## 0.20.3 - 2026-11-29
 
 **Each question once, the full list once a day, one fact per line.** The topics reminder sent the

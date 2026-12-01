@@ -7,8 +7,10 @@
 #   bash tests/morning-t3.sh
 #   A  trigger: URL file checks, free probe -> POST 202, relay URL -> local twin, failed POST -> cause
 #      file + exit 1 -> the alarm sends it, limit wait -> free -> POST, limit past the deadline ->
-#      cancelled, seat changed hands during the wait -> cancelled
-#   B  watchdog: missing claim / ritual -> alarm, both today -> quiet, cancelled / waiting -> quiet
+#      cancelled, seat changed hands during the wait -> cancelled, ritual stamped today -> skipped
+#      (no probe, no POST, no notify; not with --revive; after a wait with one notify)
+#   B  watchdog: ritual not run -> alarm, ritual stamped today -> quiet (whoever holds the seat),
+#      cancelled / skipped / waiting -> quiet
 #   C  unit-failure-alarm: notifyFallbackCommand when notifyCommand fails or is missing
 #   D  t3-report.sh: the morning thread's turn is not sent to the night coordinator before its claim,
 #      nor the daytime takeover thread's to the old one (revive-t3/status, its post before midnight
@@ -54,7 +56,7 @@ SECRET="mornsecret$RANDOM$RANDOM"
 URL="http://127.0.0.1:$PORT/api/hooks/task-m/$SECRET"
 
 # The probe stub: the answer of call n is line n of $TMP/probe.plan (last line repeats): ok | limit |
-# weird | seat (writes the marker anew, then ok).
+# weird | seat (writes the marker anew, then ok) | ritual (stamps today's ritual window, then ok).
 BIN=$TMP/bin; mkdir -p "$BIN"
 cat > "$BIN/claude" <<EOF
 #!/usr/bin/env bash
@@ -66,6 +68,7 @@ case "\$m" in
   limit) echo '{"is_error":true,"result":"You have hit your limit","api_error_status":429}'; exit 1 ;;
   weird) echo 'Something unexpected'; exit 1 ;;
   seat)  echo sess-new > "\$SEAT_MARKER"; echo '{"is_error":false,"result":"ok"}' ;;
+  ritual) mkdir -p "\$(dirname "\$SEAT_MARKER")/morning-ritual"; date +%s > "\$(dirname "\$SEAT_MARKER")/morning-ritual/window"; echo '{"is_error":false,"result":"ok"}' ;;
 esac
 EOF
 chmod +x "$BIN/claude"
@@ -175,6 +178,28 @@ OUT=$(trig MM_MORNING_WAIT_UNTIL=23:59); RC=$?; ALL="$ALL$OUT"
 is "seat changed hands during the wait -> exit 0" "$RC" 0
 has "...notice says so" "another session took the seat while it waited" "$(notes)"
 [ -e "$TMP/hook.log" ] && bad "...no POST" none "$(cat "$TMP/hook.log")" || ok "...no POST"
+# the ritual already ran today -> stand down before any probe or POST
+stamp() {  # $1 = epoch of the ritual window stamp
+  mkdir -p "$C/state/morning-ritual"; echo "$1" > "$C/state/morning-ritual/window"; }
+setup; stamp "$(date +%s)"
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "ritual stamped today -> exit 0, status skipped" "$RC/$(status)" "0/skipped"
+has "...says so" "the morning ritual already ran today, nothing to start" "$OUT"
+is "...no probe, no POST, no notify" "$([ -e "$TMP/probe.log" ] && echo probe)$([ -e "$TMP/hook.log" ] && echo post)$(notes)" ""
+setup; stamp "$(date +%s)"
+OUT=$(trig MM_MORNING_IGNORE_RITUAL=1); RC=$?; ALL="$ALL$OUT"
+is "ritual stamped today + MM_MORNING_IGNORE_RITUAL -> posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+setup; stamp "$(date -d 'yesterday 12:00' +%s)"
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "ritual stamped yesterday -> posts as before" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+setup; stamp "$(date +%s)"; rm -f "$C/morning-url"
+OUT=$(trig); is "ritual stamped, but no URL file -> still alarms" "$?" 1
+# limited, then the ritual runs during the wait -> skipped with one notify, no POST
+setup; printf 'limit\nritual\n' > "$TMP/probe.plan"
+OUT=$(trig MM_MORNING_WAIT_UNTIL=23:59); RC=$?; ALL="$ALL$OUT"
+is "ritual ran during the wait -> exit 0, status skipped" "$RC/$(status)" "0/skipped"
+is "...one wait notice and one stand-down notice" "$(notes | grep -c 'the morning coordinator waits')/$(notes | grep -c 'the morning ritual ran while it waited')" "1/1"
+is "...no free notice, no POST" "$(notes | grep -c 'Limit over')/$([ -e "$TMP/hook.log" ] && echo post || echo none)" "0/none"
 # unclear probe -> go on
 setup; echo weird > "$TMP/probe.plan"
 OUT=$(trig); RC=$?; is "unclear probe -> POST anyway, exit 0" "$RC" 0; has "...says unclear" "limit probe unclear" "$OUT"
@@ -183,6 +208,11 @@ setup; mkdir -p "$TMP/proj"; git -C "$TMP/proj" init -q
 jq --arg r "$TMP/proj" '. + {scopes: [{name: "pj", root: $r, board: "/b"}], morningRoot: $r}' "$C/middle-management.json" > "$C/x" && mv "$C/x" "$C/middle-management.json"
 OUT=$(trig); is "with scopes: posted" "$?" 0
 is "...status in the scope's seat dir" "$(cut -f2 "$C/state/scopes/pj/morning-t3/status")" posted
+rm -f "$TMP/hook.log" "$C/state/scopes/pj/morning-t3/status"; stamp "$(date +%s)"
+OUT=$(trig); is "scopes: a stamp only in the default seat dir -> not skipped" "$(cut -f2 "$C/state/scopes/pj/morning-t3/status")" posted
+rm -f "$TMP/hook.log" "$C/state/scopes/pj/morning-t3/status" "$C/state/morning-ritual/window"
+mkdir -p "$C/state/scopes/pj/morning-ritual"; date +%s > "$C/state/scopes/pj/morning-ritual/window"
+OUT=$(trig); is "scopes: a stamp in the scope's window folder -> skipped, no POST" "$(cut -f2 "$C/state/scopes/pj/morning-t3/status")/$([ -e "$TMP/hook.log" ] && echo post || echo none)" "skipped/none"
 jq '. + {scopeMode: "per-root"} | del(.morningRoot) | del(.scopes)' "$C/middle-management.json" > "$C/x" && mv "$C/x" "$C/middle-management.json"
 OUT=$(trig); is "per-root without morningRoot -> exit 1" "$?" 1; has "...names the key" "morningRoot" "$OUT"
 
@@ -196,8 +226,13 @@ has "...the trigger did not run" "The morning start did not run today." "$(cause
 setup; echo sess-m > "$C/state/orchestrator"; mkdir -p "$C/state/morning-ritual"; date +%s > "$C/state/morning-ritual/window"
 OUT=$(check); is "claimed + stamped today -> exit 0" "$?" 0; is "...no cause file" "$(cause orch-morning-watchdog.service)" ""
 touch -d "yesterday 12:00" "$C/state/orchestrator"
-OUT=$(check); is "stamped but the seat not claimed today -> exit 1" "$?" 1
-lacks "...only the claim is missing" "morning ritual has not run" "$(cause orch-morning-watchdog.service)"
+# changed with 0.20.4: this was an alarm; the ritual stamp alone is enough, whoever holds the seat
+OUT=$(check); is "stamped, the seat not claimed today -> quiet" "$?" 0
+setup; echo sess-m > "$C/state/orchestrator"
+OUT=$(check); is "seat claimed today, ritual not stamped -> exit 1" "$?" 1
+has "...only the ritual is missing" "Morning check: the morning ritual has not run today" "$(cause orch-morning-watchdog.service)"
+setup; mkdir -p "$C/state/morning-t3"; printf '%s\tskipped\t%s\t1\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
+OUT=$(check); is "the trigger stood down today (skipped) -> quiet" "$?" 0
 setup; mkdir -p "$C/state/morning-t3"; printf '%s\tcancelled\t%s\t1\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
 OUT=$(check); is "the trigger cancelled itself today -> quiet" "$?" 0
 sleep 60 & WP=$!
@@ -323,6 +358,9 @@ is "...to its own URL file" "$(cut -d' ' -f1 "$TMP/hook.log")" "/api/hooks/task-
 is "...body: from revive-t3 + date" "$(cut -d' ' -f2- "$TMP/hook.log" | jq -c .)" "{\"from\":\"revive-t3\",\"date\":\"$(date +%F)\"}"
 is "...status revive-t3 posted, the morning status untouched" "$(rstatus)/$(status)" "posted/"
 lacks "...the status file has no URL" "$SECRET" "$(cat "$C/state/revive-t3/status")"
+rsetup; mkdir -p "$C/state/morning-ritual"; date +%s > "$C/state/morning-ritual/window"
+OUT=$(rtrig); RC=$?; ALL="$ALL$OUT"
+is "ritual stamped today: --revive is not skipped" "$RC/$(rstatus)/$(grep -c "^/api/hooks/task-rv/" "$TMP/hook.log")" "0/posted/1"
 rsetup; echo limit > "$TMP/probe.plan"
 OUT=$(rtrig); RC=$?; ALL="$ALL$OUT"
 is "usage limit -> exit 0, status limited, no POST" "$RC/$(rstatus)/$([ -f "$TMP/hook.log" ] && echo posted || echo none)" "0/limited/none"
