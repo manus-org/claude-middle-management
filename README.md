@@ -715,7 +715,7 @@ messaged: waking it would make it re-pay its whole context for a seat it is abou
    task > Workspace "Use the project checkout" (`{"type":"root"}`) > save. Saving keeps the webhook
    token; never click rotate (the stored URL would go stale). Any later `update_scheduled_task` call
    that passes `bindToCurrentThread` resets the workspace to worktree: check it again after one.
-   Test: run `morning-t3.sh` by hand (on a day whose ritual already ran, with `MM_MORNING_FORCE=1`, else it stands down) with `MM_MORNING_WAIT_UNTIL` set late while a live coordinator
+   Test: run `morning-t3.sh` by hand (on a day whose ritual already ran or whose seat was claimed this morning, with `MM_MORNING_FORCE=1`, else it stands down) with `MM_MORNING_WAIT_UNTIL` set late while a live coordinator
    holds the seat; it passes when the new thread shows "Workspace ready", `claim --morning` prints
    `BUSY` or `REFUSED`, and the status file turns `refused`.
 3. **Morning takeover** (`orchestrator.sh claim --thread <id> --morning`). Allowed by the config

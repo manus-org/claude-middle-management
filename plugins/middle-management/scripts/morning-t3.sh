@@ -122,7 +122,19 @@ seat_cut() {
   SEAT_CUT="$(date -d "$TODAY $SEAT_FROM" +%s 2>/dev/null)" \
     || fail "the seat cut in the config is no time of day" "Set morningSeatFrom to HH:MM, then start it again:" "$RERUN" "morningSeatFrom \"$SEAT_FROM\""
 }
-seat_taken_today() { local mt=0; [ -s "$MARKER" ] && mt="$(stat -c %Y "$MARKER" 2>/dev/null || echo 0)"; [ "$mt" -ge "$SEAT_CUT" ]; }
+seat_marker_fresh() { local mt=0; [ -s "$MARKER" ] && mt="$(stat -c %Y "$MARKER" 2>/dev/null || echo 0)"; [ "$mt" -ge "$SEAT_CUT" ]; }
+# A coordinator took the seat this morning: a fresh marker, unless its holder is a thread this chain
+# started and that only claimed today (the morning thread's claim --morning, a daytime takeover's
+# claim --revive: column 5 of a "claimed" status line, orchestrator.sh): neither means "working".
+seat_taken_today() {
+  local h f d st _a _b id; h="$(head -1 "$MARKER" 2>/dev/null)"
+  seat_marker_fresh || return 1
+  for f in "$SDIR/revive-t3/status" "$SDIR/morning-t3/status"; do
+    IFS=$'\t' read -r d st _a _b id < "$f" 2>/dev/null || continue
+    [ "$d" = "$TODAY" ] && [ "$st" = claimed ] && [ -n "$h" ] && [ "$id" = "$h" ] && return 1
+  done
+  return 0
+}
 # Why the morning start has nothing to do: SKIP_NOW (trigger line), SKIP_WAIT (after-wait notice).
 skip_why() {
   if ritual_ran_today; then SKIP_NOW="the morning ritual already ran today"; SKIP_WAIT="the morning ritual ran"
@@ -138,7 +150,7 @@ if [ "${1:-}" = --check ]; then
   if [ "$SD" = "$TODAY" ]; then
     case "$SS" in
       cancelled) echo "morning-t3 --check: the trigger cancelled itself today; it said why"; exit 0 ;;
-      skipped)   echo "morning-t3 --check: the trigger stood down: the morning ritual already ran today"; exit 0 ;;
+      skipped)   echo "morning-t3 --check: the trigger stood down today; it said why"; exit 0 ;;
       waiting)   kill -0 "$SP" 2>/dev/null && { echo "morning-t3 --check: the trigger still waits for the usage limit"; exit 0; } ;;
     esac
   fi
@@ -149,7 +161,7 @@ if [ "${1:-}" = --check ]; then
   POSTED=""; [ "$SD" = "$TODAY" ] && case "$SS" in posted|claimed|refused) POSTED=1 ;; esac
   [ -z "$POSTED" ] && seat_taken_today && { echo "morning-t3 --check: a coordinator took the seat this morning"; exit 0; }
   MISSING="the morning ritual has not run today"
-  seat_taken_today || MISSING="no coordinator has taken the seat since $SEAT_FROM, and $MISSING"
+  seat_marker_fresh || MISSING="no coordinator has taken the seat since $SEAT_FROM, and $MISSING"
   if [ "$SD" = "$TODAY" ]; then
     case "$SS" in
       posted)  TRIG="The morning start sent its request, but the morning thread did not take the seat." ;;
@@ -198,7 +210,7 @@ DEADLINE="$(date -d "$TODAY $WAIT_UNTIL" +%s 2>/dev/null)" \
 RETRY="${MM_MORNING_RETRY_SEC:-600}"; PROBE_SEC="${MM_MORNING_PROBE_SEC:-60}"
 HOLDER0="$(head -1 "$MARKER" 2>/dev/null)"
 
-seat_cut
+[ -n "$REVIVE" ] || seat_cut
 # Step 0: a day whose ritual already ran, or whose seat a coordinator took this morning, needs no new
 # coordinator (morning only; --revive is for an answer that waits). Another reason: one more || here.
 if [ -z "$REVIVE" ] && [ -z "${MM_MORNING_FORCE:-}" ] && { ritual_ran_today || seat_taken_today; }; then

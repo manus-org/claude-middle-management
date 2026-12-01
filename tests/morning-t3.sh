@@ -208,11 +208,22 @@ is "seat taken since the cut -> exit 0, status skipped" "$RC/$(status)" "0/skipp
 has "...says so" "a coordinator already took the seat this morning, nothing to start" "$OUT"
 is "...no probe, no POST, no notify" "$([ -e "$TMP/probe.log" ] && echo probe)$([ -e "$TMP/hook.log" ] && echo post)$(notes)" ""
 OUT=$(trig MM_MORNING_FORCE=1); is "...MM_MORNING_FORCE posts anyway" "$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "posted/1"
-setup '{"morningSeatFrom":"23:59"}'; echo sess-night > "$C/state/orchestrator"
+setup '{"morningSeatFrom":"00:01"}'; echo sess-night > "$C/state/orchestrator"; touch -d "today 00:00" "$C/state/orchestrator"
 OUT=$(trig); RC=$?; ALL="$ALL$OUT"
 is "marker written before the cut (the night case) -> posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
 setup '{"morningSeatFrom":"99:00"}'
 OUT=$(trig); is "invalid morningSeatFrom -> exit 1" "$?" 1; has "...names the key" "morningSeatFrom" "$(cause orch-morning-t3.service)"
+# a daytime takeover's claim (revive-t3/status claimed, its holder is the marker's) is no "working" coordinator
+setup '{"morningSeatFrom":"00:00"}'; echo sess-rv > "$C/state/orchestrator"; mkdir -p "$C/state/revive-t3"
+printf '%s\tclaimed\t%s\t1\tsess-rv\n' "$(date +%F)" "$(date +%s)" > "$C/state/revive-t3/status"
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "revive claim after the cut -> the trigger posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+# the morning thread claimed but did not finish: a rerun of the trigger posts, the watchdog alarms
+setup '{"morningSeatFrom":"00:00"}'; echo sess-mt > "$C/state/orchestrator"; mkdir -p "$C/state/morning-t3"
+printf '%s\tclaimed\t%s\t1\tsess-mt\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
+OUT=$(check); is "morning thread claimed, no stamp -> watchdog alarms" "$?" 1
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "...a rerun of the trigger posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
 # the same holder re-claims during the wait (the marker is rewritten after the cut) -> skipped, one notify
 setup '{"morningSeatFrom":"00:00"}'; echo sess-night > "$C/state/orchestrator"; touch -d "yesterday 12:00" "$C/state/orchestrator"
 printf 'limit\nreclaim\n' > "$TMP/probe.plan"
@@ -256,9 +267,9 @@ for st in posted claimed refused; do
 done
 printf '%s\tposted\t%s\t1\n' "$(date -d yesterday +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
 OUT=$(check); is "...a post from yesterday does not count -> quiet" "$?" 0
-setup '{"morningSeatFrom":"23:59"}'; echo sess-m > "$C/state/orchestrator"
+setup '{"morningSeatFrom":"00:01"}'; echo sess-m > "$C/state/orchestrator"; touch -d "today 00:00" "$C/state/orchestrator"
 OUT=$(check); is "marker written before the cut (a night claim), no stamp -> exit 1" "$?" 1
-has "...names the cut" "no coordinator has taken the seat since 23:59" "$(cause orch-morning-watchdog.service)"
+has "...names the cut" "no coordinator has taken the seat since 00:01" "$(cause orch-morning-watchdog.service)"
 setup '{"morningSeatFrom":"25:99"}'
 OUT=$(check); is "invalid morningSeatFrom -> watchdog alarms" "$?" 1; has "...names the key" "morningSeatFrom" "$(cause orch-morning-watchdog.service)"
 setup; mkdir -p "$C/state/morning-t3"; printf '%s\tskipped\t%s\t1\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
@@ -388,6 +399,8 @@ is "...to its own URL file" "$(cut -d' ' -f1 "$TMP/hook.log")" "/api/hooks/task-
 is "...body: from revive-t3 + date" "$(cut -d' ' -f2- "$TMP/hook.log" | jq -c .)" "{\"from\":\"revive-t3\",\"date\":\"$(date +%F)\"}"
 is "...status revive-t3 posted, the morning status untouched" "$(rstatus)/$(status)" "posted/"
 lacks "...the status file has no URL" "$SECRET" "$(cat "$C/state/revive-t3/status")"
+rsetup; jq '. + {morningSeatFrom: "99:00"}' "$C/middle-management.json" > "$C/x" && mv "$C/x" "$C/middle-management.json"
+OUT=$(rtrig); is "a bad morningSeatFrom does not break --revive" "$?/$(rstatus)" "0/posted"
 rsetup; mkdir -p "$C/state/morning-ritual"; date +%s > "$C/state/morning-ritual/window"
 OUT=$(rtrig); RC=$?; ALL="$ALL$OUT"
 is "ritual stamped today: --revive is not skipped" "$RC/$(rstatus)/$(grep -c "^/api/hooks/task-rv/" "$TMP/hook.log")" "0/posted/1"
