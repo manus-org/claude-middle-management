@@ -2,15 +2,23 @@
 
 ## 0.20.4 - 2026-12-01
 
-**The morning trigger stands down on a day whose ritual already ran.** `scripts/morning-t3.sh`
+**The morning trigger stands down on a day whose ritual already ran or whose seat is taken.** `scripts/morning-t3.sh`
 checks the ritual stamp (`<seat dir>/morning-ritual/window`, written by ritual step 7 and by
 `morning-headless.sh`) after its config checks: stamped today -> status `skipped`, exit 0, no limit
 probe, no POST, no notify. The same check runs after a usage-limit wait, there with one notify
-(the user already got the "waits" notice). `--revive` is not affected. `MM_MORNING_IGNORE_RITUAL=1`
+(the user already got the "waits" notice). `--revive` is not affected. `MM_MORNING_FORCE=1`
 (any value) skips both checks, for a by-hand test on a day whose ritual ran. The watchdog (`--check`)
 is quiet on `skipped` and now whenever the ritual is stamped today, whoever holds the seat (before:
 also needed a seat marker written today); its alarm still names what is missing. README, ritual
 step 7 and `tests/morning-t3.sh` follow.
+
+The ritual runs only on the user's word, so a coordinator that took the seat this morning (marker
+written at or after the new config key `morningSeatFrom`, `HH:MM`, default `05:00`; a night
+coordinator's claim before it does not count) stands the trigger down too, ritual stamp or not; a
+re-claim by the holder rewrites the marker and counts. The watchdog is quiet then as well, unless the
+trigger posted today (the morning thread's own claim writes the marker). A plain `claim` now offers
+the ritual on the user's word instead of telling the session to run it (`claim --morning` still runs
+it). The test seam `MM_MORNING_FORCE=1` skips both stand-down conditions.
 
 ## 0.20.3 - 2026-11-29
 

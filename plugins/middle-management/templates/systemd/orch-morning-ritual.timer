@@ -2,8 +2,8 @@
 # ~/.config/systemd/user/, then:
 #   systemctl --user enable --now orch-morning-ritual.timer
 # Persistent=false on purpose: a run caught up after a reboot at 14:00 lands in the middle of a
-# working coordinator's day. A missed morning is caught by the first coordinator of the day
-# (morning-ritual skill, step 6).
+# working coordinator's day. A missed morning is offered by the first coordinator of the day
+# (morning-ritual skill, step 6), run on the user's word.
 [Unit]
 Description=middle-management: headless morning ritual - weekdays 07:30
 

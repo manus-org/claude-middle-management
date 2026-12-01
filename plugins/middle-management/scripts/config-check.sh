@@ -93,6 +93,7 @@ validate() {
     and ((.intentCheckVerbs // "x") | (type == "string" and length > 0))
     and ((.morningRoot // "/") | (type == "string" and startswith("/")))
     and ((.morningWaitUntil // "09:30") | (type == "string" and test("\\A([01]?\\d|2[0-3]):[0-5]\\d\\z")))
+    and ((.morningSeatFrom // "05:00") | (type == "string" and test("\\A([01]?\\d|2[0-3]):[0-5]\\d\\z")))
     and ((.morningTakeover // {"allowed": false}) | (type == "object")
           and (.allowed | type == "boolean")
           and ((.okBy // "") | type == "string")

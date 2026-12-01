@@ -56,7 +56,7 @@ SECRET="mornsecret$RANDOM$RANDOM"
 URL="http://127.0.0.1:$PORT/api/hooks/task-m/$SECRET"
 
 # The probe stub: the answer of call n is line n of $TMP/probe.plan (last line repeats): ok | limit |
-# weird | seat (writes the marker anew, then ok) | ritual (stamps today's ritual window, then ok).
+# weird | seat (writes the marker anew, then ok) | reclaim (rewrites the marker with the same holder) | ritual (stamps today's ritual window, then ok).
 BIN=$TMP/bin; mkdir -p "$BIN"
 cat > "$BIN/claude" <<EOF
 #!/usr/bin/env bash
@@ -68,6 +68,7 @@ case "\$m" in
   limit) echo '{"is_error":true,"result":"You have hit your limit","api_error_status":429}'; exit 1 ;;
   weird) echo 'Something unexpected'; exit 1 ;;
   seat)  echo sess-new > "\$SEAT_MARKER"; echo '{"is_error":false,"result":"ok"}' ;;
+  reclaim) cat "\$SEAT_MARKER" > "\$SEAT_MARKER.n"; mv "\$SEAT_MARKER.n" "\$SEAT_MARKER"; echo '{"is_error":false,"result":"ok"}' ;;
   ritual) mkdir -p "\$(dirname "\$SEAT_MARKER")/morning-ritual"; date +%s > "\$(dirname "\$SEAT_MARKER")/morning-ritual/window"; echo '{"is_error":false,"result":"ok"}' ;;
 esac
 EOF
@@ -173,7 +174,7 @@ is "...status cancelled" "$(status)" cancelled
 setup '{"notifyCommand":"exit 9"}'; echo limit > "$TMP/probe.plan"
 OUT=$(trig MM_MORNING_WAIT_UNTIL=00:00); is "cancel notice not sent -> exit 1" "$?" 1
 # the seat changed hands during the wait -> cancelled, no POST
-setup; echo sess-night > "$C/state/orchestrator"; printf 'limit\nseat\n' > "$TMP/probe.plan"
+setup; echo sess-night > "$C/state/orchestrator"; touch -d "yesterday 12:00" "$C/state/orchestrator"; printf 'limit\nseat\n' > "$TMP/probe.plan"
 OUT=$(trig MM_MORNING_WAIT_UNTIL=23:59); RC=$?; ALL="$ALL$OUT"
 is "seat changed hands during the wait -> exit 0" "$RC" 0
 has "...notice says so" "another session took the seat while it waited" "$(notes)"
@@ -187,8 +188,8 @@ is "ritual stamped today -> exit 0, status skipped" "$RC/$(status)" "0/skipped"
 has "...says so" "the morning ritual already ran today, nothing to start" "$OUT"
 is "...no probe, no POST, no notify" "$([ -e "$TMP/probe.log" ] && echo probe)$([ -e "$TMP/hook.log" ] && echo post)$(notes)" ""
 setup; stamp "$(date +%s)"
-OUT=$(trig MM_MORNING_IGNORE_RITUAL=1); RC=$?; ALL="$ALL$OUT"
-is "ritual stamped today + MM_MORNING_IGNORE_RITUAL -> posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+OUT=$(trig MM_MORNING_FORCE=1); RC=$?; ALL="$ALL$OUT"
+is "ritual stamped today + MM_MORNING_FORCE -> posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
 setup; stamp "$(date -d 'yesterday 12:00' +%s)"
 OUT=$(trig); RC=$?; ALL="$ALL$OUT"
 is "ritual stamped yesterday -> posts as before" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
@@ -200,6 +201,24 @@ OUT=$(trig MM_MORNING_WAIT_UNTIL=23:59); RC=$?; ALL="$ALL$OUT"
 is "ritual ran during the wait -> exit 0, status skipped" "$RC/$(status)" "0/skipped"
 is "...one wait notice and one stand-down notice" "$(notes | grep -c 'the morning coordinator waits')/$(notes | grep -c 'the morning ritual ran while it waited')" "1/1"
 is "...no free notice, no POST" "$(notes | grep -c 'Limit over')/$([ -e "$TMP/hook.log" ] && echo post || echo none)" "0/none"
+# a coordinator took the seat this morning (marker at or after the cut), no stamp -> skipped
+setup '{"morningSeatFrom":"00:00"}'; echo sess-m > "$C/state/orchestrator"
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "seat taken since the cut -> exit 0, status skipped" "$RC/$(status)" "0/skipped"
+has "...says so" "a coordinator already took the seat this morning, nothing to start" "$OUT"
+is "...no probe, no POST, no notify" "$([ -e "$TMP/probe.log" ] && echo probe)$([ -e "$TMP/hook.log" ] && echo post)$(notes)" ""
+OUT=$(trig MM_MORNING_FORCE=1); is "...MM_MORNING_FORCE posts anyway" "$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "posted/1"
+setup '{"morningSeatFrom":"23:59"}'; echo sess-night > "$C/state/orchestrator"
+OUT=$(trig); RC=$?; ALL="$ALL$OUT"
+is "marker written before the cut (the night case) -> posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+setup '{"morningSeatFrom":"99:00"}'
+OUT=$(trig); is "invalid morningSeatFrom -> exit 1" "$?" 1; has "...names the key" "morningSeatFrom" "$(cause orch-morning-t3.service)"
+# the same holder re-claims during the wait (the marker is rewritten after the cut) -> skipped, one notify
+setup '{"morningSeatFrom":"00:00"}'; echo sess-night > "$C/state/orchestrator"; touch -d "yesterday 12:00" "$C/state/orchestrator"
+printf 'limit\nreclaim\n' > "$TMP/probe.plan"
+OUT=$(trig MM_MORNING_WAIT_UNTIL=23:59); RC=$?; ALL="$ALL$OUT"
+is "seat re-claimed by the same holder during the wait -> exit 0, skipped" "$RC/$(status)" "0/skipped"
+is "...one stand-down notice, no POST" "$(notes | grep -c 'a coordinator took the seat while it waited')/$([ -e "$TMP/hook.log" ] && echo post || echo none)" "1/none"
 # unclear probe -> go on
 setup; echo weird > "$TMP/probe.plan"
 OUT=$(trig); RC=$?; is "unclear probe -> POST anyway, exit 0" "$RC" 0; has "...says unclear" "limit probe unclear" "$OUT"
@@ -220,7 +239,7 @@ echo "== B: the watchdog =="
 setup
 OUT=$(check); RC=$?
 is "nothing today -> exit 1" "$RC" 1
-has "...no claim" "Morning check: no coordinator has taken the seat today" "$(cause orch-morning-watchdog.service)"
+has "...no claim" "Morning check: no coordinator has taken the seat since 05:00" "$(cause orch-morning-watchdog.service)"
 has "...no ritual" "the morning ritual has not run today" "$(cause orch-morning-watchdog.service)"
 has "...the trigger did not run" "The morning start did not run today." "$(cause orch-morning-watchdog.service)"
 setup; echo sess-m > "$C/state/orchestrator"; mkdir -p "$C/state/morning-ritual"; date +%s > "$C/state/morning-ritual/window"
@@ -228,9 +247,20 @@ OUT=$(check); is "claimed + stamped today -> exit 0" "$?" 0; is "...no cause fil
 touch -d "yesterday 12:00" "$C/state/orchestrator"
 # changed with 0.20.4: this was an alarm; the ritual stamp alone is enough, whoever holds the seat
 OUT=$(check); is "stamped, the seat not claimed today -> quiet" "$?" 0
-setup; echo sess-m > "$C/state/orchestrator"
-OUT=$(check); is "seat claimed today, ritual not stamped -> exit 1" "$?" 1
-has "...only the ritual is missing" "Morning check: the morning ritual has not run today" "$(cause orch-morning-watchdog.service)"
+setup '{"morningSeatFrom":"00:00"}'; echo sess-m > "$C/state/orchestrator"; mkdir -p "$C/state/morning-t3"
+OUT=$(check); is "a coordinator took the seat since the cut, the trigger did not post -> quiet" "$?" 0
+for st in posted claimed refused; do
+  printf '%s\t%s\t%s\t1\n' "$(date +%F)" "$st" "$(date +%s)" > "$C/state/morning-t3/status"
+  OUT=$(check); is "seat claimed since the cut, status $st today, no stamp -> exit 1" "$?" 1
+  has "...only the ritual is missing" "Morning check: the morning ritual has not run today" "$(cause orch-morning-watchdog.service)"
+done
+printf '%s\tposted\t%s\t1\n' "$(date -d yesterday +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
+OUT=$(check); is "...a post from yesterday does not count -> quiet" "$?" 0
+setup '{"morningSeatFrom":"23:59"}'; echo sess-m > "$C/state/orchestrator"
+OUT=$(check); is "marker written before the cut (a night claim), no stamp -> exit 1" "$?" 1
+has "...names the cut" "no coordinator has taken the seat since 23:59" "$(cause orch-morning-watchdog.service)"
+setup '{"morningSeatFrom":"25:99"}'
+OUT=$(check); is "invalid morningSeatFrom -> watchdog alarms" "$?" 1; has "...names the key" "morningSeatFrom" "$(cause orch-morning-watchdog.service)"
 setup; mkdir -p "$C/state/morning-t3"; printf '%s\tskipped\t%s\t1\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
 OUT=$(check); is "the trigger stood down today (skipped) -> quiet" "$?" 0
 setup; mkdir -p "$C/state/morning-t3"; printf '%s\tcancelled\t%s\t1\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"
