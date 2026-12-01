@@ -218,6 +218,10 @@ setup '{"morningSeatFrom":"00:00"}'; echo sess-rv > "$C/state/orchestrator"; mkd
 printf '%s\tclaimed\t%s\t1\tsess-rv\n' "$(date +%F)" "$(date +%s)" > "$C/state/revive-t3/status"
 OUT=$(trig); RC=$?; ALL="$ALL$OUT"
 is "revive claim after the cut -> the trigger posts" "$RC/$(status)/$(grep -c "^/api/hooks/" "$TMP/hook.log")" "0/posted/1"
+# a revive post from yesterday, claimed today after the cut: still ignored
+setup '{"morningSeatFrom":"00:00"}'; echo sess-rv > "$C/state/orchestrator"; mkdir -p "$C/state/revive-t3"
+printf '%s\tclaimed\t%s\t1\tsess-rv\n' "$(date -d yesterday +%F)" "$(date +%s)" > "$C/state/revive-t3/status"
+OUT=$(trig); is "revive posted yesterday, claimed today -> the trigger posts" "$(status)" posted
 # the morning thread claimed but did not finish: a rerun of the trigger posts, the watchdog alarms
 setup '{"morningSeatFrom":"00:00"}'; echo sess-mt > "$C/state/orchestrator"; mkdir -p "$C/state/morning-t3"
 printf '%s\tclaimed\t%s\t1\tsess-mt\n' "$(date +%F)" "$(date +%s)" > "$C/state/morning-t3/status"

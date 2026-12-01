@@ -126,13 +126,21 @@ seat_marker_fresh() { local mt=0; [ -s "$MARKER" ] && mt="$(stat -c %Y "$MARKER"
 # A coordinator took the seat this morning: a fresh marker, unless its holder is a thread this chain
 # started and that only claimed today (the morning thread's claim --morning, a daytime takeover's
 # claim --revive: column 5 of a "claimed" status line, orchestrator.sh): neither means "working".
-seat_taken_today() {
-  local h f d st _a _b id; h="$(head -1 "$MARKER" 2>/dev/null)"
-  seat_marker_fresh || return 1
+# CLAIMERS: holders of "claimed" status lines claimed since the cut (column 3 = the claim time; a revive
+# post keeps its own date in column 1). Read once before the probe loop: the trigger rewrites its status.
+read_claimers() {
+  local f d st at _b id; CLAIMERS=""
   for f in "$SDIR/revive-t3/status" "$SDIR/morning-t3/status"; do
-    IFS=$'\t' read -r d st _a _b id < "$f" 2>/dev/null || continue
-    [ "$d" = "$TODAY" ] && [ "$st" = claimed ] && [ -n "$h" ] && [ "$id" = "$h" ] && return 1
+    [ -f "$f" ] || continue
+    IFS=$'\t' read -r d st at _b id < "$f"
+    case "$at" in ''|*[!0-9]*) at=0 ;; esac
+    [ "$st" = claimed ] && [ "$at" -ge "$SEAT_CUT" ] && CLAIMERS="$CLAIMERS $id "
   done
+}
+seat_taken_today() {
+  local h; h="$(head -1 "$MARKER" 2>/dev/null)"
+  seat_marker_fresh || return 1
+  case "$CLAIMERS" in *" $h "*) [ -n "$h" ] && return 1 ;; esac
   return 0
 }
 # Why the morning start has nothing to do: SKIP_NOW (trigger line), SKIP_WAIT (after-wait notice).
@@ -155,7 +163,7 @@ if [ "${1:-}" = --check ]; then
     esac
   fi
   ritual_ran_today && { echo "morning-t3 --check: the morning ritual ran today"; exit 0; }
-  seat_cut
+  seat_cut; read_claimers
   # A coordinator working since the cut is enough, unless it is the morning thread itself (the
   # trigger posted today: its own claim writes the marker, and that thread must finish its ritual).
   POSTED=""; [ "$SD" = "$TODAY" ] && case "$SS" in posted|claimed|refused) POSTED=1 ;; esac
@@ -210,7 +218,7 @@ DEADLINE="$(date -d "$TODAY $WAIT_UNTIL" +%s 2>/dev/null)" \
 RETRY="${MM_MORNING_RETRY_SEC:-600}"; PROBE_SEC="${MM_MORNING_PROBE_SEC:-60}"
 HOLDER0="$(head -1 "$MARKER" 2>/dev/null)"
 
-[ -n "$REVIVE" ] || seat_cut
+[ -n "$REVIVE" ] || { seat_cut; read_claimers; }
 # Step 0: a day whose ritual already ran, or whose seat a coordinator took this morning, needs no new
 # coordinator (morning only; --revive is for an answer that waits). Another reason: one more || here.
 if [ -z "$REVIVE" ] && [ -z "${MM_MORNING_FORCE:-}" ] && { ritual_ran_today || seat_taken_today; }; then
