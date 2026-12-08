@@ -12,9 +12,10 @@ until all seven boxes are ticked and `Branch:` names the branch being opened (re
 
 The PR body follows the repo's own pull request template (as GitHub reads it: `pull_request_template.md`
 in `.github/`, the repo root or `docs/`, any letter case, or several in a `PULL_REQUEST_TEMPLATE/`
-folder). What the boxes want in the body goes into its review section; with no template, or no such
-section, add `## Review notes`. CUSTOMIZE: that heading (the copy is made per PR, so set it in each
-copy). The body carries no internal links: no review report, no review page, no internal host.
+folder: the one that fits the change). What the boxes want in the body goes into its review
+section; with no template, or no such section, add `## Review notes`. CUSTOMIZE: that heading (the
+copy is made per PR, so set it in each copy). The body carries no internal links: no review report,
+no review page, no internal host.
 
 - [ ] Every `AGENTS.md` above a touched file walked rule by rule by a fresh reviewer, zero broken; the rules walked are listed in the PR body's review section.
 - [ ] The last review-loop round on this tip came back CLEAN (no medium or heavy finding): <report path> (stays in this file, never in the PR body)

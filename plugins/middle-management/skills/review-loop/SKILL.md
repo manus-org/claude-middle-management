@@ -226,7 +226,7 @@ again with a new reviewer.
 Then, in the lane folder that holds the PR body:
 - the body follows the repo's own pull request template (as GitHub reads it: `pull_request_template.md`
   in `.github/`, the repo root or `docs/`, any letter case, or several in a `PULL_REQUEST_TEMPLATE/`
-  folder). In its review section (with no template or no such section: `## Review notes`; CUSTOMIZE:
+  folder: the one that fits the change). In its review section (with no template or no such section: `## Review notes`; CUSTOMIZE:
   the heading, set in each copy of the gate file) it lists the rules walked, every new public method,
   export and published field, the written reason for an untested async path, and the known open
   points and questions, one line each. It carries no internal link or host: no review report, no
