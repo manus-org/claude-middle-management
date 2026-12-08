@@ -4,11 +4,11 @@
 
 **The PR gate follows the repo's own pull request template, and the PR body carries no internal links.**
 `templates/pr-gate.md` and review-loop step 7 no longer ask for a `## Details` section: what the
-boxes want in the body (rules walked, every new public method, export and published field, open
-points and questions, one line each) goes into the review section of the repo's own template
-(`.github/pull_request_template.md`). CUSTOMIZE: that heading, default `## Review notes`. The body
-carries no link to a review report or review page and no internal host or path; the report path
-stays in the local `pr-gate.md`. Still seven boxes.
+boxes want in the body (rules walked, every new public method, export and published field, the written reason for an
+untested async path, open points and questions, one line each) goes into the review section of the
+repo's own template, found where GitHub reads it; without a template or section, `## Review notes`.
+CUSTOMIZE: that heading. The body carries no link to a review report or review page and no internal
+host; the report path stays in the local `pr-gate.md`. Still seven boxes.
 
 ## 0.20.4 - 2026-12-01
 

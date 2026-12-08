@@ -352,7 +352,7 @@ Once the user trusts the machinery, the coordinator can run integration without 
 for a go on each step. Four parts, and the fourth is what makes the first three safe:
 
 1. **Merge on your own word** into the integration branch when the pull request is green,
-   carries whatever review artifact your team requires (CUSTOMIZE), and a fresh-context
+   carries whatever review artifact your team requires (CUSTOMIZE; the PR body itself links no internal review page), and a fresh-context
    review sub-agent found no blocker. A human reviewer stays on every pull request for
    visibility; their review is no longer a gate. The ready claim you merge on names the tip
    SHA its tests and blocker check ran on; a rebase or a new commit voids it until re-run on
