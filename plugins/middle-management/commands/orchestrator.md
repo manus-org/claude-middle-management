@@ -1,6 +1,6 @@
 ---
 description: Claim, release, or show the coordinator seat for parallel Claude Code sessions (middle-management)
-argument-hint: "[claim [--thread <id>] [--morning|--revive]|release [<sessionId>]|status|t3-bind ...|t3-handover ...]"
+argument-hint: "[claim [--thread <id>] [--morning|--revive]|release [<sessionId>]|status|t3-bind ...|t3-handover ...|t3-handover --cancel]"
 allowed-tools: ["Bash", "mcp__t3-code__t3_thread_list", "mcp__t3-code__schedule_task", "mcp__t3-code__update_scheduled_task", "mcp__t3-code__delete_scheduled_task", "mcp__t3-code__t3_thread_send", "mcp__t3-code__t3_thread_launch"]
 ---
 
@@ -91,6 +91,8 @@ coordinator's thread (README, "T3 Code"). A script cannot call MCP tools, so you
    launch the successor thread (`t3_thread_launch`), then
    `orchestrator.sh t3-handover --to-thread <id> --to-title <title>`. Keep seat and report task
    until the successor has claimed; forward late reports to it with `t3_thread_send`.
+   To withdraw an open handover: `orchestrator.sh t3-handover --cancel`, then tell the successor
+   thread with `t3_thread_send` that it will not get the seat. Never edit the sidecar by hand (mode 600).
 6. **Release / wrap:** `orchestrator.sh release` (it deletes the sidecar and prints the task id),
    then `delete_scheduled_task <that id>`.
 7. **Asleep holder:** a `REFUSED ... asleep in T3 thread` means the holder's process ended but its

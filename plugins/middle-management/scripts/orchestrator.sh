@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # middle-management plugin — the coordinator seat: claim / release / status, and under T3 Code
-#   t3-bind / t3-handover (the sidecar orchestrator.t3.json next to the marker, plan 1.1/1.2, D0).
+#   t3-bind / t3-handover [--cancel] (the sidecar orchestrator.t3.json next to the marker, plan 1.1/1.2, D0).
 # Consumers: commands/orchestrator.md (the /orchestrator slash command), the
 #   stale-marker hint printed by hooks/session-role.sh, tests/run.sh, tests/t3-seat.sh.
 #   The sidecar it writes is read by hooks/t3-report.sh, hooks/session-role.sh, scripts/t3-wake.sh,
@@ -87,8 +87,8 @@ norm() { printf '%s' "${1//:/-}"; }
 # fresh coordinator started by day by scripts/t3-watch.py: the --morning route with its own word
 # reviveTakeover and status file revive-t3/status, no morning-ritual line; a holder whose wrap
 # closed its session needs no quiet time), --thread/--title/--task/--model (t3-bind, claim
-# --thread), --to-thread/--to-title (t3-handover).
-ASLEEP_OK=""; MORNING=""; REVIVE=""; F_THREAD=""; F_TITLE=""; F_TASK=""; F_MODEL=""; F_TO_THREAD=""; F_TO_TITLE=""; POS=()
+# --thread), --to-thread/--to-title (t3-handover), --cancel (t3-handover: withdraw the open handover).
+ASLEEP_OK=""; MORNING=""; REVIVE=""; F_THREAD=""; F_TITLE=""; F_TASK=""; F_MODEL=""; F_TO_THREAD=""; F_TO_TITLE=""; CANCEL=""; POS=()
 CMD="${1:-status}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -101,6 +101,7 @@ while [ $# -gt 0 ]; do
     --model)     F_MODEL="${2:-}"; shift ;;
     --to-thread) F_TO_THREAD="${2:-}"; shift ;;
     --to-title)  F_TO_TITLE="${2:-}"; shift ;;
+    --cancel)    CANCEL=1 ;;
     *) POS+=("$1") ;;
   esac
   shift
@@ -654,10 +655,20 @@ case "${1:-status}" in
   t3-handover)
     # The outgoing holder names its successor right after launching its thread (wake-flow.md step 1).
     [ "$HID" = "$MY_ID" ] && [ "$(side_id)" = "$MY_ID" ] || { echo "REFUSED: only the bound seat holder hands over (claim + t3-bind first)."; exit 1; }
-    [ -n "$F_TO_THREAD" ] && [ -n "$F_TO_TITLE" ] || { echo "Usage: orchestrator.sh t3-handover --to-thread <id> --to-title <t>"; exit 64; }
+    if [ -n "$CANCEL" ]; then
+      # Withdraws the open handover through side_write (mode 600); never edit the sidecar by hand.
+      [ -z "$F_TO_THREAD$F_TO_TITLE" ] || { echo "Usage: orchestrator.sh t3-handover --cancel   (takes no --to-thread/--to-title)"; exit 64; }
+      if [ -z "$(side '.handover // empty')" ]; then echo "No handover is open — nothing to cancel."; exit 0; fi
+      C_THREAD=$(side '.handover.toThreadId // "?"'); C_TITLE=$(side '.handover.toTitle // "?"')
+      side_write 'del(.handover)' || { echo "FAILED: could not write $SIDE. The handover is still open."; exit 1; }
+      echo "OK: handover to \"$C_TITLE\" ($C_THREAD) withdrawn. You keep the seat and the report task."
+      echo "Tell that thread it will not get the seat (it may be running already): t3_thread_send $C_THREAD \"handover cancelled — do not claim the seat\""
+      exit 0
+    fi
+    [ -n "$F_TO_THREAD" ] && [ -n "$F_TO_TITLE" ] || { echo "Usage: orchestrator.sh t3-handover --to-thread <id> --to-title <t> | t3-handover --cancel"; exit 64; }
     side_write '.handover = {toThreadId: $t, toTitle: $ti, since: now | floor}' --arg t "$F_TO_THREAD" --arg ti "$F_TO_TITLE" \
       || { echo "FAILED: could not write $SIDE."; exit 1; }
     echo "OK: handover to \"$F_TO_TITLE\" ($F_TO_THREAD) recorded. You keep the seat and the report task until it claims."
     ;;
-  *) echo "Usage: orchestrator.sh [claim [--thread <id>] [--t3-asleep-ok|--morning|--revive]|release [<sessionId of the not visibly alive holder>] [--t3-asleep-ok]|status|t3-bind --thread <id> --title <t> --task <taskId> --model <m>|t3-handover --to-thread <id> --to-title <t>]"; exit 1 ;;
+  *) echo "Usage: orchestrator.sh [claim [--thread <id>] [--t3-asleep-ok|--morning|--revive]|release [<sessionId of the not visibly alive holder>] [--t3-asleep-ok]|status|t3-bind --thread <id> --title <t> --task <taskId> --model <m>|t3-handover --to-thread <id> --to-title <t>|t3-handover --cancel]"; exit 1 ;;
 esac
