@@ -224,8 +224,13 @@ applicable rule: `followed`, or `broken <file:line>`. The PR opens at zero `brok
 again with a new reviewer.
 
 Then, in the lane folder that holds the PR body:
-- the body lists under `## Details` the rules walked and every new public method, export and
-  published field;
+- the body follows the repo's own pull request template (as GitHub reads it: `pull_request_template.md`
+  in `.github/`, the repo root or `docs/`, any letter case, or several in a `PULL_REQUEST_TEMPLATE/`
+  folder: the one that fits the change). In its review section (with no template or no such section: `## Review notes`; CUSTOMIZE:
+  the heading, set in each copy of the gate file) it lists the rules walked, every new public method,
+  export and published field, the written reason for an untested async path, and the known open
+  points and questions, one line each. It carries no internal link or host: no review report, no
+  review page. The report path stays in `pr-gate.md`;
 - `pr-gate.md` starts as a copy of `${CLAUDE_PLUGIN_ROOT}/templates/pr-gate.md`, its `Branch:` line
   names the PR's head branch, and each box is ticked only when it is true;
 - the PR opens with `gh pr create --body-file <lane folder>/pr-body.md`. With `prGate: true` the PR
