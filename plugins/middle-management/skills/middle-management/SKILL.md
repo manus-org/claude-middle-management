@@ -612,7 +612,9 @@ launches the successor's thread, sends it the path with `t3_thread_send`, runs
 `orchestrator.sh t3-handover --to-thread <id> --to-title <title>` and keeps seat and report task
 until the successor has claimed (`/orchestrator`, T3 branch). Once the wake "seat taken over by
 ..." arrives it is a worker: it forwards every report that still reaches it to the successor with
-`t3_thread_send`, finishes its wrap and deletes its old report task as the last step. **Check your tokens when a task starts, not in the middle of one: that is the moment you can
+`t3_thread_send`, finishes its wrap and deletes its old report task as the last step. A handover that is not going ahead is
+withdrawn with `orchestrator.sh t3-handover --cancel` (then tell the successor thread); the sidecar is
+never edited by hand, it must stay mode 600. **Check your tokens when a task starts, not in the middle of one: that is the moment you can
 still choose. Prepare the handoff from the warn mark on.** The role banner gives the figure on
 every message except a bare `Keepalive`. From `handoverWarnTokens` (default 250k) its first line
 reads `CONTEXT <N>k of <T>k. Before you start this task: ...`: a big task (a new lane, a plan, an
