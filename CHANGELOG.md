@@ -4,7 +4,7 @@
 
 **`orchestrator.sh t3-handover --cancel` withdraws an open handover.** Until now an open `.handover` in the seat
 sidecar could only be removed by hand, and a plain `jq ... && mv` left the file at mode 664, which the report
-hook and the Telegram poller reject (the seat looked empty for 15 minutes). `--cancel` removes the key through the
+hook and your user's channel poller reject (the seat looked empty for 15 minutes). `--cancel` removes the key through the
 same mode-600 write as the other subcommands, for the bound seat holder only; with none open it says so and exits 0;
 combined with `--to-thread`/`--to-title` it is a usage error (64). It prints the thread to tell that it will not get
 the seat. `t3-watch.py` and `t3-inbox.py` return to normal behaviour. Docs and the test matrix (section A) cover it.

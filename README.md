@@ -508,7 +508,9 @@ every thread, hooks included).
   and `claim` / `release <id>` refuse with "wake it: t3_thread_send <id>". `--t3-asleep-ok`
   overrides, only on the user's word.
 - **Handover.** The outgoing coordinator launches the successor's thread and runs
-  `orchestrator.sh t3-handover --to-thread <id> --to-title <title>`, keeping seat and report task. `t3-handover --cancel` withdraws an open handover (tell the successor thread); the sidecar is never edited by hand.
+  `orchestrator.sh t3-handover --to-thread <id> --to-title <title>`, keeping seat and report task.
+  `t3-handover --cancel` withdraws an open handover (tell the successor thread); the sidecar is never
+  edited by hand.
   The successor's `claim --thread <id>` takes the seat even from the living holder; its `t3-bind`
   wakes the old holder once ("seat taken over by ..."). From then on the old holder reports like
   a worker, forwards late reports, and deletes its old report task as its last wrap step.

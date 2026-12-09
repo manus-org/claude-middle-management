@@ -82,17 +82,18 @@ is "...handover field" "$(jq -c '[.handover.toThreadId,.handover.toTitle,(.hando
 is "...still 0600" "$(stat -c %a "$SIDE")" 600
 has "status shows the open handover" "handover open to coord two" "$(as_s "$H" c1 "$H" status)"
 # --cancel: refused for a non-holder, usage error with --to-*, withdraws through side_write (0600 even from 664), then re-open for the claim below
-OUT=$(as_s "$H" w1 "$H" t3-handover --cancel); has "t3-handover --cancel by a non-holder -> refused" "REFUSED" "$OUT"
+OUT=$(as_s "$H" w1 "$H" t3-handover --cancel); ALL="$ALL$OUT"; has "t3-handover --cancel by a non-holder -> refused" "REFUSED" "$OUT"
+as_s "$H" w1 "$H" t3-handover --cancel >/dev/null; is "...exit 1" "$?" 1
 is "...handover still open" "$(jq -r '.handover.toTitle' "$SIDE")" "coord two"
 OUT=$(as_s "$H" c1 "$H" t3-handover --cancel --to-thread x); has "t3-handover --cancel with --to-thread -> usage" "Usage: orchestrator.sh t3-handover --cancel" "$OUT"
 as_s "$H" c1 "$H" t3-handover --cancel --to-thread x >/dev/null; is "...usage exit code 64" "$?" 64
 chmod 664 "$SIDE"
-OUT=$(as_s "$H" c1 "$H" t3-handover --cancel); has "t3-handover --cancel -> OK naming the successor" 'OK: handover to "coord two" (mcp:t-c2) withdrawn' "$OUT"
+OUT=$(as_s "$H" c1 "$H" t3-handover --cancel); ALL="$ALL$OUT"; has "t3-handover --cancel -> OK naming the successor" 'OK: handover to "coord two" (mcp:t-c2) withdrawn' "$OUT"
 has "...tells the successor thread" "t3_thread_send mcp:t-c2" "$OUT"
 is "...handover gone" "$(jq -r 'has("handover")' "$SIDE")" false
 is "...sidecar mode 0600 again (was 664)" "$(stat -c %a "$SIDE")" 600
 lacks "...status shows no open handover" "handover open" "$(as_s "$H" c1 "$H" status)"
-OUT=$(as_s "$H" c1 "$H" t3-handover --cancel); has "t3-handover --cancel with none open -> message" "No handover is open — nothing to cancel." "$OUT"
+OUT=$(as_s "$H" c1 "$H" t3-handover --cancel); ALL="$ALL$OUT"; has "t3-handover --cancel with none open -> message" "No handover is open — nothing to cancel." "$OUT"
 as_s "$H" c1 "$H" t3-handover --cancel >/dev/null; is "...exit 0" "$?" 0
 as_s "$H" c1 "$H" t3-handover --to-thread mcp:t-c2 --to-title "coord two" >/dev/null
 # c1 is alive and working: a stranger's claim is BUSY, the named successor takes the seat
@@ -112,6 +113,12 @@ is "...a notice, not a report: head and text, no line for the coordinator (the o
 is "...still from the successor's session and thread" "$(jq -c '[.session,.thread]' <<<"$TW")" '["sess-c2","mcp:t-c2"]'
 is "...posts.tsv counts it under the successor" "$(tail -1 "$H/.claude/state/t3-report/posts.tsv")" "$(date +%F)	coord two	sess-c2	mcp:t-c2"
 lacks "...nothing went to the new address" "$S2" "$(cat "$TMP/hook.log")"
+OUT=$(as_s "$H" c1 "$H" t3-handover --cancel); ALL="$ALL$OUT"; has "t3-handover --cancel after the successor claimed -> the seat belongs to it" 'REFUSED: the seat belongs to (session sess-c2), not this session' "$OUT"
+lacks "...not the claim + t3-bind hint" "claim + t3-bind first" "$OUT"
+as_s "$H" c1 "$H" t3-handover --cancel >/dev/null; is "...exit 1" "$?" 1
+H0=$(new_home); as_s "$H0" k1 "$H0" claim >/dev/null
+OUT=$(as_s "$H0" k1 "$H0" t3-handover --cancel); ALL="$ALL$OUT"; has "t3-handover --cancel by a holder without a sidecar -> refused" "REFUSED: only the bound seat holder" "$OUT"
+as_s "$H0" k1 "$H0" t3-handover --cancel >/dev/null; is "...exit 1" "$?" 1
 is "...previous = c1" "$(jq -c '.previous | [.sessionId,.threadId,.reportTaskId]' "$SIDE")" '["sess-c1","mcp:t-c1","task-1"]'
 lacks "...a takeover bind names no task to delete (the old holder deletes its own)" "delete_scheduled_task" "$OUT"
 is "...no handover any more" "$(jq -r 'has("handover")' "$SIDE")" false

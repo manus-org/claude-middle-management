@@ -654,6 +654,9 @@ case "${1:-status}" in
     ;;
   t3-handover)
     # The outgoing holder names its successor right after launching its thread (wake-flow.md step 1).
+    if [ -n "$CANCEL" ] && [ -n "$HID" ] && [ "$HID" != "$MY_ID" ]; then
+      echo "REFUSED: the seat belongs to ${HNAME:+\"$HNAME\" }(session $HID), not this session — only the holder withdraws a handover (a successor that already claimed has the seat; nothing to cancel)."; exit 1
+    fi
     [ "$HID" = "$MY_ID" ] && [ "$(side_id)" = "$MY_ID" ] || { echo "REFUSED: only the bound seat holder hands over (claim + t3-bind first)."; exit 1; }
     if [ -n "$CANCEL" ]; then
       # Withdraws the open handover through side_write (mode 600); never edit the sidecar by hand.
