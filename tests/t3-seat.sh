@@ -4,7 +4,7 @@
 #   bash tests/t3-seat.sh
 #   A  orchestrator.sh t3-bind / status / t3-handover [--cancel] / handover claim / takeover wake / previous / release
 #   B  the asleep guard: claim and release <id> refuse, --t3-asleep-ok overrides
-#   C  session-role.sh: asleep T3 coordinator, T3 worker lines, T3 coordinator lines, the short hints
+#   C  session-role.sh: asleep T3 coordinator, T3 worker lines, T3 coordinator lines, the one line after
 #      on a second message, former coordinator
 #   D  scopeMode per-root: two roots, no catch-all, a standalone session
 #   E  peer-state.py: thread column, "asleep (T3)" · F orch-heartbeat.sh skips a T3-bound coordinator
@@ -174,18 +174,17 @@ has "...a lane's first entry needs no --new" "the first entry creates it" "$OUT"
 has "...T3 worktree is not removed" "belongs to T3: never /wt done" "$OUT"
 lacks "...not stale" "not visibly alive" "$OUT"; lacks "...no release hint" "release sess-c1" "$OUT"
 OUT=$(role "$H" sess-w1); ALL="$ALL$OUT"
-lacks "second message of the T3 worker -> the short hint" "Book every READY" "$OUT"
-has "...report channel, the report line, what to report and Keepalive in one line" 'Your report = the last text of a turn; the Stop hook sends it only when a line starts with "For your user: <one line>" ("For your user: nothing" is not sent), or it carries READY, LIVE, BLOCKED, ERROR, BUG, CRITICAL, SECURITY or a question. Report those, your wrap and every answer to the coordinator (something only for it: "For your user: nothing new · <point>"), never interim status; your user talking to you here gets the answer here, no report line unless the coordinator must act. Never SendMessage or poke a T3 coordinator, never message other workers. A message that is exactly "Keepalive": answer exactly "OK" and nothing else.' "$OUT"
+lacks "second message of the T3 worker -> one line" "Book every READY" "$OUT"
 has "...names the asleep coordinator" 'The coordinator is asleep in T3 thread "coord one" (mcp:t-c1)' "$OUT"
-is "...at most five lines" "$(( $(printf '%s\n' "$OUT" | grep -c .) <= 5 ))" 1
+is "...one line and nothing else" "$(printf '%s\n' "$OUT" | grep -c .)" 1
 CP=$(live "$H" c1 "$H")   # the coordinator wakes: the role line changes, the rules do not
 OUT=$(role "$H" sess-w1); ALL="$ALL$OUT"
 has "coordinator awake -> the live role line" 'The coordinator is T3 thread "coord one" (mcp:t-c1) ("c1").' "$OUT"
-lacks "...still the short hint, no re-print" "Book every READY" "$OUT"
+lacks "...no re-print" "Book every READY" "$OUT"
 kill "$CP" 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$CP" 2>/dev/null || break; sleep 0.2; done
 OUT=$(role "$H" sess-w1); ALL="$ALL$OUT"
 has "asleep again -> the asleep line" "The coordinator is asleep in" "$OUT"
-lacks "...still the short hint" "Book every READY" "$OUT"
+lacks "...no re-print" "Book every READY" "$OUT"
 OUT=$(role "$H" sess-w1 ""); has "a non-T3 worker -> report through t3-wake.sh" "scripts/t3-wake.sh\" \"w1\"" "$OUT"
 has "...its first line says what matters to the user" 'its first line says what in it matters to your user: "For your user: <one line>" or' "$OUT"
 has "...what to report, never interim" "SECURITY finding and every answer to the coordinator; never interim status." "$OUT"
@@ -225,11 +224,9 @@ has "...handled in the turn, no reply per report" "do not open a chat reply per 
 lacks "...not the every-report-is-a-turn line" "as turns of this thread" "$OUT"
 has "...the rest of the line stays" "Task or ask a worker with t3_thread_send <its thread id>" "$OUT"
 OUT=$(role "$H" sess-c1); ALL="$ALL$OUT"
-lacks "second message of the T3 coordinator -> the short hint" "RE-WAKE checklist" "$OUT"
-has "...the event duties in one line, settle and the last text included" "At events: a lane reports done and wrapped → settle it and its sub-agent threads; a lane's pull request is merged → clean up its lane in the same turn; a task starts → check your tokens; your user started the turn → bookkeeping first, answer last, never a one-line addendum; a worker report or a wake started it → only what matters to them, restated in their next turn." "$OUT"
-has "...the seat binding, quiet mode, Keepalive" 'T3 Code: your seat is bound to T3 thread "coord one" (mcp:t-c1), report task task-1; worker reports arrive by themselves (quiet mode). A message that is exactly "Keepalive": answer exactly "OK"' "$OUT"
-has "...where the full rules are" "Full rules: skill middle-management:middle-management" "$OUT"
-is "...at most five lines plus the worker list" "$(( $(printf '%s\n' "$OUT" | grep -vc '^Current workers') <= 5 ))" 1
+lacks "second message of the T3 coordinator -> one line" "RE-WAKE checklist" "$OUT"
+has "...where the full rules are" "Rules as printed before; all of them: skill middle-management:middle-management" "$OUT"
+is "...one line and nothing else" "$(printf '%s\n' "$OUT" | grep -c .)" 1
 rm -f "$H/.claude/middle-management.json"
 OUT=$(role "$H" sess-c1 ""); lacks "a coordinator outside T3 gets no T3 lines" "T3 Code" "$OUT"
 lacks "...no settle sentence outside T3" "unsettled threads" "$OUT"

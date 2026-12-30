@@ -2,7 +2,7 @@
 # middle-management plugin — UserPromptSubmit hook (and SessionStart after a compaction or /clear).
 # Consumers: hooks/hooks.json (UserPromptSubmit registration; SessionStart, matcher compact|clear,
 # re-prints the full text). Writes one stamp per session under <config dir>/state/session-role/
-# ("full once, short after", bottom of this file). Reads the coordinator
+# ("full once, then only what changed", bottom of this file). Reads the coordinator
 # marker written by scripts/orchestrator.sh; resolves every path through
 # scripts/config-check.sh; runs scripts/open-items.py count in the coordinator branch. Reads the
 # T3 sidecar <marker dir>/orchestrator.t3.json (written by scripts/orchestrator.sh t3-bind) for the
@@ -20,7 +20,7 @@
 #      (started as `claude -n orchestrator`). The route for terminal sessions.
 # If neither finds a living coordinator, this hook stays SILENT — the regime is off and
 # every session works standalone. The role messages below ARE the behavioral contract, printed
-# in full once per session and role, as a short hint after that; the skill "middle-management"
+# in full once per session and role, as one role line after that; the skill "middle-management"
 # carries the full text as its reference.
 # Alive = a registry entry with kind "interactive" whose pid answers kill -0. On the marker
 # route the sessionId is the identity and .name is display only; scripts/orchestrator.sh
@@ -76,6 +76,13 @@ fi
 { read -r MY_ID; read -r MY_TP; read -r MY_KA; read -r MY_SRC; } < <(jq -r '.session_id // "", .transcript_path // "",
   ((.prompt // "") | strings | gsub("^\\s+|\\s+$"; "") == "Keepalive"), (.source // "" | strings)' 2>/dev/null)
 MY_ID=${MY_ID:-}; MY_TP=${MY_TP:-}; MY_KA=${MY_KA:-false}; MY_SRC=${MY_SRC:-}
+# One stamp per session: what it was sent last ("full once", bottom of this file). A compaction or /clear took the
+# printed rules away, so the stamp is emptied here, before any early exit: with no coordinator alive right now this
+# call prints nothing, and the session still gets the full text with its first message under the next one.
+US=$'\037'   # in the stamp, between a line as printed and what else it is compared by
+STAMP=""
+[ "${MM_ROLE_FULL:-}" != 1 ] && [[ "$MY_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && STAMP="$CFG_DIR/state/session-role/$MY_ID"
+[ -n "$MY_SRC" ] && [ -n "$STAMP" ] && [ -f "$STAMP" ] && { : > "$STAMP"; } 2>/dev/null
 
 # cwd<TAB>name<TAB>sessionId of every living interactive session. The (possibly empty) name comes
 # LAST in the jq array: `read` with a tab IFS collapses empty fields, so a nameless session would
@@ -176,8 +183,8 @@ if { [ "$ORCH_SRC" = marker ] && [ "$MY_ID" = "$ORCH_ID" ]; } \
         $((CTX / 1000)) $((HT / 1000))
     fi
   fi
-  # FULL = the whole role text, SHORT = the hint for every later message, DYN = the lines whose
-  # content changes per message (inbox count, worker list); see "full once" at the end.
+  # FULL = the whole role text, SHORT = the one role line for every later message, DYN = the
+  # lines sent when they change (inbox count, worker list); see "full once" at the end.
   FULL=$(
   printf 'Session role: ORCHESTRATOR%s ("%s", by %s). You plan with your user and route the work —\n' \
     "$OF" "${MY_NAME:-unnamed}" "$([ "$ORCH_SRC" = marker ] && echo marker || echo name)"
@@ -207,7 +214,7 @@ if { [ "$ORCH_SRC" = marker ] && [ "$MY_ID" = "$ORCH_ID" ]; } \
     printf 'Your user sees only the last text of a turn they started: bookkeeping first, answer last. Reports handled\n'
     printf 'after your answer in a turn they started: end with the full answer again, never a one-line addendum. In a\n'
     printf 'turn a worker report or a wake started, write only what matters to them (often nothing), and restate that\n'
-    printf 'in their next turn.\n'
+    printf 'in their next turn. Check your tokens when a task starts.\n'
   fi
   if [ -n "${T3CODE_HOME:-}" ]; then
     if [ "$SIDE_SID" = "$MY_ID" ]; then
@@ -270,31 +277,22 @@ if { [ "$ORCH_SRC" = marker ] && [ "$MY_ID" = "$ORCH_ID" ]; } \
   [ -n "$NOTIFY" ] && printf 'Your off-keyboard channel to your user is configured (notifyCommand): use it for what must reach\nthem away from the desk — plain text, one topic, the fact first. The skill has the call.\n'
   [ -n "$BOARD" ] && printf 'You are the sole writer of the board %s; workers read it and report to you.\n' "$BOARD"
   )
-  SHORT=$(
-  printf 'Session role: ORCHESTRATOR%s ("%s", by %s). You plan with your user and route the work; you do not build: lanes go to worker sessions, small clear jobs to a sub-agent.\n' \
-    "$OF" "${MY_NAME:-unnamed}" "$([ "$ORCH_SRC" = marker ] && echo marker || echo name)"
-  # One line for the event duties: the T3 part only where the full text has it.
-  printf 'At events: %sa lane'"'"'s pull request is merged → clean up its lane in the same turn; a task starts → check your tokens%s.\n' \
-    "$([ -n "${T3CODE_HOME:-}" ] && echo 'a lane reports done and wrapped → settle it and its sub-agent threads; ')" \
-    "$([ -n "${T3CODE_HOME:-}" ] && echo '; your user started the turn → bookkeeping first, answer last, never a one-line addendum; a worker report or a wake started it → only what matters to them, restated in their next turn')"
-  if [ -n "${T3CODE_HOME:-}" ]; then
-    if [ "$SIDE_SID" = "$MY_ID" ]; then
-      printf 'T3 Code: your seat is bound to %s, report task %s; worker reports arrive by themselves%s. A message that is exactly "Keepalive": answer exactly "OK" and nothing else.\n' \
-        "$T3T" "$(side '.reportTaskId // "?"')" "$(jq -e '.quietReports.enabled == true' "$CFG_FILE" >/dev/null 2>&1 && echo ' (quiet mode)')"
-    else
-      printf 'T3 Code: this seat has no thread binding yet, so no worker report reaches you: create the report task and run orchestrator.sh t3-bind (/orchestrator, T3 branch).\n'
-    fi
-  fi
-  )
+  SHORT=$(printf 'Session role: ORCHESTRATOR%s ("%s", by %s).' \
+    "$OF" "${MY_NAME:-unnamed}" "$([ "$ORCH_SRC" = marker ] && echo marker || echo name)")
   DYN=$(
   # The open-items inbox: one python run, silent at 0. A failed count must not read as "inbox empty",
   # so it prints one fallback line instead (no traceback); the prompt never fails.
-  CLAUDE_CODE_SESSION_ID="$MY_ID" python3 "$PLUGIN_ROOT/scripts/open-items.py" count 2>/dev/null \
+  # Behind each line, cut off before printing: a checksum of the drop files, so that one item filed and
+  # another added in the same moment (same count) is still a change.
+  DROPS=$(cat "$CFG_DIR"/open-items/*.md 2>/dev/null | cksum)
+  { CLAUDE_CODE_SESSION_ID="$MY_ID" python3 "$PLUGIN_ROOT/scripts/open-items.py" count 2>/dev/null \
     || printf 'Open-items inbox: the count failed; run python3 "%s/scripts/open-items.py" list\n' "$PLUGIN_ROOT"
-  printf 'Current workers: %s\n' "$(printf '%s\n' "$LIVE" | cut -f1 | grep -vxF "$ORCH" | tr '\n' ' ')"
+  } | sed "s/\$/$US$DROPS/"
+  printf 'Current workers: %s\n' "$(printf '%s\n' "$LIVE" | cut -f1 | grep -vxF "$ORCH" | grep . | sort | tr '\n' ' ')"   # sorted: a new order is no news
   )
 else
-  # Worker: the role line and the report channel go into both texts; HANDED is dynamic state.
+  # Worker: the role line is the one line of every message; the report channel and HANDED (a former
+  # coordinator forwards late reports) stand in the full text, which goes out again when they change.
   DYN=""; HANDED=""
   if [ -n "$SIDE_SID" ] && [ "$SIDE_SID" = "$ORCH_ID" ]; then
     # The coordinator lives in a T3 thread: named by thread title + id, not by its changing peer name.
@@ -318,13 +316,11 @@ else
       printf 'Book every READY / LIVE / BLOCKED / question report first (key = lane dir or branch, the first entry creates it):\n'
       printf 'python3 "%s/scripts/topics.py" entry --status <s> [--stage ready|live] [--waits-on "user · <q> · rec: <r>"] "<headline>"\n' "$PLUGIN_ROOT"
       printf 'A message that is exactly "Keepalive": answer exactly "OK" and nothing else.')
-      CHAN_S='Your report = the last text of a turn; the Stop hook sends it only when a line starts with "For your user: <one line>" ("For your user: nothing" is not sent), or it carries READY, LIVE, BLOCKED, ERROR, BUG, CRITICAL, SECURITY or a question. Report those, your wrap and every answer to the coordinator (something only for it: "For your user: nothing new · <point>"), never interim status; your user talking to you here gets the answer here, no report line unless the coordinator must act. Never SendMessage or poke a T3 coordinator, never message other workers. A message that is exactly "Keepalive": answer exactly "OK" and nothing else.'
     else
       CHAN_F=$(printf 'Peer messages are not the report channel to a T3 thread. Report with: bash "%s/scripts/t3-wake.sh" "%s" <file with the report>\n' "$PLUGIN_ROOT" "${MY_NAME:-worker}"
       printf '(exit 0 = delivered); its first line says what in it matters to your user: "For your user: <one line>" or\n'
       printf '"For your user: nothing". Report READY, LIVE, BLOCKED, a question, your wrap, an ERROR, a BUG, a CRITICAL or\n'
       printf 'SECURITY finding and every answer to the coordinator; never interim status. Never message other workers.')
-      CHAN_S=$(printf 'Report with: bash "%s/scripts/t3-wake.sh" "%s" <file with the report> (exit 0 = delivered); its first line says what in it matters to your user: "For your user: <one line>" or "For your user: nothing". Report READY, LIVE, BLOCKED, a question, your wrap, an ERROR, a BUG, a CRITICAL or SECURITY finding and every answer to the coordinator; never interim status. Never message other workers.' "$PLUGIN_ROOT" "${MY_NAME:-worker}")
     fi
     if [ "$(side '.previous.sessionId // empty')" = "$MY_ID" ]; then
       HANDED=$(printf 'You handed the seat over: forward every report that still reaches you with t3_thread_send %s, finish\n' "$(side '.threadId // "?"')"
@@ -334,7 +330,6 @@ else
     ROLE_L=$(printf 'Session role: WORKER%s ("%s"). The coordinator is "%s".' "$OF" "${MY_NAME:-unnamed}" "${ORCH:-unnamed}")
     CHAN_F=$(printf 'Peer messages go ONLY to "%s" — never to other workers; anything another session needs\n' "${ORCH:-unnamed}"
     printf 'goes through the coordinator. When you finish or block, report there yourself.')
-    CHAN_S=$(printf 'Peer messages go ONLY to "%s", never to other workers; when you finish or block, report there yourself.' "${ORCH:-unnamed}")
   fi
   FULL=$(
   printf '%s\n%s\n' "$ROLE_L" "$CHAN_F"
@@ -350,11 +345,7 @@ else
   [ -n "${T3CODE_HOME:-}" ] && printf 'A worktree under ~/.t3/worktrees/ belongs to T3: never /wt done or git worktree remove it.\n'
   [ -n "$BOARD" ] && printf 'The board %s is read-only for you — the coordinator is its only writer.\n' "$BOARD"
   )
-  SHORT=$(
-  printf '%s\n%s\n' "$ROLE_L" "$CHAN_S"
-  [ -n "$HANDED" ] && printf '%s\n' "$HANDED"
-  printf 'You are the SUB-ORCHESTRATOR of your lane: sub-agents do the work and return at most ten lines; end every report with your context fill.\n'
-  )
+  SHORT="$ROLE_L"
 fi
 # Both roles wrap, so these lines live outside the branches — one copy, no drift.
 TAIL=$(
@@ -372,31 +363,37 @@ else
 fi
 )
 
-# --- full once, short after -------------------------------------------------------------------
+# --- full once, then only what changed ---------------------------------------------------------
 # The full text goes out at a session's first message, again whenever it changes (a claim or a
 # release switches the role, a plugin update or a config change rewrites it) and again from the
 # SessionStart call after a compaction or /clear (hooks.json, matcher compact|clear). Every other
-# message gets SHORT plus DYN. The stamp <config dir>/state/session-role/<sessionId> holds the
+# message gets the one role line, and each DYN line only when it differs from the one sent last: on
+# every message the hint, the worker names and the inbox count cost a coordinator about 1k tokens.
+# The stamp <config dir>/state/session-role/<sessionId> holds, in line 1, the
 # checksum of the full text without the worker's role line (a T3 coordinator flips between asleep
-# and awake all day; SHORT carries the live line anyway) and with names masked (a T3 peer name
-# changes with every wake). Fail soft:
+# and awake all day; the role line goes out live anyway) and with names masked (a T3 peer name
+# changes with every wake), below it the DYN lines as sent last. Fail soft:
 # no usable sessionId, an unreadable or unwritable stamp, or MM_ROLE_FULL=1 = the full text.
 # ponytail: one small stamp file per session, never pruned.
 SUM_IN="$FULL$TAIL"
 [ -n "$ROLE_L" ] && SUM_IN=${SUM_IN//"$ROLE_L"/}
-[ -n "$ORCH" ] && SUM_IN=${SUM_IN//"$ORCH"/}
+# A T3 peer name is no news; in a terminal the report rule names the coordinator, so a new name prints it again.
+[ -n "$ORCH" ] && { { [ -n "$SIDE_SID" ] && [ "$SIDE_SID" = "$ORCH_ID" ]; } || [ -z "$ROLE_L" ]; } && SUM_IN=${SUM_IN//"$ORCH"/}
 [ -n "$MY_NAME" ] && SUM_IN=${SUM_IN//"$MY_NAME"/}
 SUM=$(printf '%s' "$SUM_IN" | cksum)
-STAMP=""
-[ "${MM_ROLE_FULL:-}" != 1 ] && [[ "$MY_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && STAMP="$CFG_DIR/state/session-role/$MY_ID"
-if [ -n "$STAMP" ] && [ -z "$MY_SRC" ] && [ -n "$SUM" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$SUM" ]; then
-  printf '%s\n' "$SHORT"
-  printf 'Full rules: skill middle-management:middle-management (printed in full at your first message, after a role change and after a compaction). Something for later: write it NOW, python3 "%s/scripts/open-items.py" add.\n' "$PLUGIN_ROOT"
-  [ -n "$DYN" ] && printf '%s\n' "$DYN"
+SENT=""; [ -n "$STAMP" ] && [ -w "$STAMP" ] && SENT=$(cat "$STAMP" 2>/dev/null)
+if [ -z "$MY_SRC" ] && [ -n "$SUM" ] && [ "${SENT%%$'\n'*}" = "$SUM" ]; then
+  printf '%s Rules as printed before; all of them: skill middle-management:middle-management.\n' "$SHORT"
+  [ -n "$DYN" ] && printf '%s\n' "$DYN" | grep -vxF -- "$SENT" | cut -d "$US" -f1
 else
   printf '%s\n' "$FULL"
-  [ -n "$DYN" ] && printf '%s\n' "$DYN"
+  [ -n "$DYN" ] && printf '%s\n' "$DYN" | cut -d "$US" -f1
   printf '%s\n' "$TAIL"
-  [ -n "$STAMP" ] && [ -n "$SUM" ] && { mkdir -p "${STAMP%/*}" && printf '%s\n' "$SUM" > "$STAMP"; } 2>/dev/null
 fi
+# An inbox that emptied prints no count; silence would read as "unchanged".
+case "$DYN" in *"Open-items inbox"*) ;; *)
+  case "$SENT" in *"Open-items inbox"*) printf 'Open-items inbox: 0 unfiled\n' ;; esac ;; esac
+# Written after the lines are out: a failed print is repeated, never lost.
+[ -n "$STAMP" ] && [ -n "$SUM" ] && [ "$SENT" != "$SUM${DYN:+$'\n'$DYN}" ] \
+  && { mkdir -p "${STAMP%/*}" && printf '%s\n' "$SUM" ${DYN:+"$DYN"} > "$STAMP"; } 2>/dev/null
 exit 0

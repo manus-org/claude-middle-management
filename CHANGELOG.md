@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.7 - 2026-12-30
+
+**The role hook repeats less.** After the full text, a message gets one line: the role, for a worker also where the
+coordinator is, and where the rules stand. The worker list and the open-items count follow only when they differ from
+what this session was sent last; the worker list is sorted, so a new order is no change. Until now both and a hint of
+three to five lines went out on every message, about 1k tokens each time for a coordinator. Unchanged: the full text at
+the first message, after a role or text change, after a compaction or `/clear` and with `MM_ROLE_FULL=1`; the token line.
+An inbox that empties is said once ("0 unfiled"), and an item swapped for another at the same count is a change.
+Fixed on the way: a session that compacted while no coordinator was alive never got its full rules again.
+The stamp under `state/session-role/` keeps the checksum in line 1 and the lines sent last below it.
+
 ## 0.20.6 - 2026-12-09
 
 **`orchestrator.sh t3-handover --cancel` withdraws an open handover.** Until now an open `.handover` in the seat
