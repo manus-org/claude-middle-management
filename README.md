@@ -91,7 +91,7 @@ registry) — if it says nothing at all, the hooks are not armed yet: restart th
 
 | Piece | Kind | What it does |
 |---|---|---|
-| Session roles | UserPromptSubmit hook (+ SessionStart after a compaction) | Tells every session, on every message, whether it is the ORCHESTRATOR or a WORKER. The operative rules for that role come in full at the first message, after a role change and after a compaction; every other message gets a short hint of three to five lines plus the lines that change per message. Silent when no coordinator exists. |
+| Session roles | UserPromptSubmit hook (+ SessionStart after a compaction) | Tells every session, on every message, whether it is the ORCHESTRATOR or a WORKER. The operative rules for that role come in full at the first message, after a role change and after a compaction; every other message gets one role line, plus the worker list and the open-items count when they changed. Silent when no coordinator exists. |
 | `/orchestrator claim\|release\|status` | command | Appoints this session as coordinator (marker file), hands the seat back, or shows who holds it. |
 | Worktree guard | PreToolUse hook | Denies direct edits inside configured main checkouts and points to the worktree workflow instead. Dormant until you configure repos. |
 | `/wt <name> new\|list\|run\|stop\|hold\|done` | command | Creates/lists/removes per-topic worktrees with the branch based on your configured base branch, deps installed. `done` refuses while the worktree is dirty, unpushed or any live process sits inside it, and deletes the branch (via `update-ref`, recording the tip) once it is merged into the base. A squash-merged branch counts as merged when every file it changed has the same content on the base (ancestry proves nothing there); if the base changed those files again afterwards it reads unpushed and is kept. |
@@ -133,7 +133,7 @@ changing hands · red = never.*
 
 1. You tell one session it is the coordinator.
 2. `claim` writes that session's id into the marker.
-3. Four hooks announce the role in every session, on every message (the full rules once, a short hint after) — or say nothing when no seat is taken.
+3. Four hooks announce the role in every session, on every message (the full rules once, one line after) — or say nothing when no seat is taken.
 4. Every lane gets its own fresh session with the model named: under T3 Code the coordinator starts the ones you ordered (`t3_thread_launch`), in a plain terminal you start them.
 5. The coordinator plans with you and writes a handoff doc.
 6. It sends the worker the doc's *path*, never the content — and only to live sessions: a session idle for an hour re-pays its whole context when you wake it.
@@ -154,8 +154,9 @@ changing hands · red = never.*
    `<config-dir>/state/orchestrator` (one marker per scope, see [Scopes](#scopes)).
 2. On every user message, the role hook reads that marker plus Claude Code's live
    session registry and announces the session's role: the full contract at the session's
-   first message, after a role change and after a compaction (a SessionStart hook), a short
-   hint of three to five lines on every other message. A stamp per session under
+   first message, after a role change and after a compaction (a SessionStart hook), one role
+   line on every other message, plus the worker list and the open-items count when they
+   changed. A stamp per session under
    `<config dir>/state/session-role/` remembers what was printed; if it cannot be read or
    written, or with `MM_ROLE_FULL=1` set, every message gets the full contract. Workers talk
    ONLY to the coordinator; the coordinator plans, routes, and does not build.
@@ -182,7 +183,7 @@ changing hands · red = never.*
 7. Open items go to disk, not into prose: every session appends them with
    `scripts/open-items.py add` to `<config-dir>/open-items/<sid8>-session-notes.md`, each under a
    key `<sid8>-W<n>`. The coordinator files a key by writing it anywhere on the board; its banner
-   says how many are still unfiled and stays silent at zero. `open-items.py todo` is the user's
+   says how many are still unfiled whenever that changed. `open-items.py todo` is the user's
    side of the same records: every open `owner: user` item, new since the last delivery
    (morning ritual, step 6). Details: the middle-management skill, section "Open items".
 

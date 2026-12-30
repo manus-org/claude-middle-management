@@ -13,10 +13,9 @@ exactly ONE coordinator session; every other session is a worker.
 The operative contract is printed by the plugin's role hook — the WORKER and ORCHESTRATOR
 banners. It prints the full text at a session's first message, again when the text changes (a
 claim or a release switches the role, a plugin update or a config change rewrites it) and again
-after a compaction or `/clear` (a SessionStart hook); every other message gets a short hint of
-three to five lines: the role, where the seat is, the coordinator's event duties, the report
-channel, a pointer here, plus the lines whose content changes per message (the token line, the
-open-items count, the worker list). A stamp per session under `<config dir>/state/session-role/`
+after a compaction or `/clear` (a SessionStart hook); every other message gets one line:
+the role, for a worker where the seat is, and a pointer here. The token line comes with it once the
+warn mark is passed, the open-items count and the worker list only when they changed. A stamp per session under `<config dir>/state/session-role/`
 remembers what was printed; when it cannot be read or written, or with `MM_ROLE_FULL=1` in the
 environment, every message gets the full text. This skill carries the same rules in full and is
 the reference around them: how the seat is appointed and handed over, what breaks, and how to
@@ -225,7 +224,7 @@ recorded where you track lanes.
 
 **After every landing wave, check yourself before the next one.** In your own turn, no
 sub-agent: (1) re-read your team's lane rules and the head of the latest handover, because the
-banner keeps the plugin's rules in view (the short hint points at them) but not the long project rules; (2) count the active
+banner keeps the plugin's rules in view (the role line points at them) but not the long project rules; (2) count the active
 lanes against your cap (CUSTOMIZE; three to four on one shared subscription); (3) re-scan the
 package queue for items the landing just unblocked; (4) tell every lane whose base moved to
 rebase, but by message only when `peer-state.py` shows it live and idle under an hour; for any
@@ -321,7 +320,7 @@ whatever the old seat had not filed yet. So every "for later" goes to disk the m
   `<sid8>-W<n>`; it numbers from the file and the board, so a key is never reused. `add --done W<n>
   "<evidence>"` (or the full key) closes an item, `add --wrapped` is the wrap's last line (wrap skill, step 5).
   Workers never write the board.
-- **Who files:** the coordinator. Its banner counts the unfiled items on every message;
+- **Who files:** the coordinator. Its banner counts the unfiled items whenever they changed;
   `open-items.py list` shows them per file, plus sessions gone without a `WRAPPED` line ("died
   unwrapped": backfill per morning ritual step 3). Filing = the whole key anywhere in a board line,
   in the board's own format. Write every key in full (`b42d7700-W2`), never as a range like
@@ -639,7 +638,7 @@ twice the mark it says `Start nothing else first.`: hand over before anything el
 - **No banner at all** — either there is no coordinator (expected), or the hooks are not
   armed yet: right after installing or updating the plugin, start a new session or run
   `/reload-plugins`.
-- **Only the short role hint, the full rules gone from view** (a rewind or checkpoint restore to
+- **Only the role line, the full rules (and the worker list) gone from view** (a rewind or checkpoint restore to
   before the first message keeps the stamp): delete `<config dir>/state/session-role/<sessionId>`
   or set `MM_ROLE_FULL=1`; the next message prints the full text.
 - **"session registry not found"** — the running Claude Code build has no session

@@ -264,7 +264,7 @@ assert_lacks "sessionLog does not make the config invalid" "is invalid" "$OUT"
 rm -f "$H/.claude/middle-management.json"
 kill "$PEER" 2>/dev/null
 
-say "== full text once per session and role, a short hint after (0.19.0) =="
+say "== full text once per session and role, then only what changed (0.19.0, 0.20.7) =="
 H="$(new_home)"; mkdir -p "$H/logs"; : > "$H/logs/session-log.md"; PEER="$(add_peer "$H")"
 HOME="$H" CLAUDE_CONFIG_DIR="" bash "$ORCH" claim >/dev/null 2>&1
 ST="$H/.claude/state/session-role"
@@ -274,31 +274,53 @@ assert_has "...with its tail" "Close this tab." "$OUT"
 [ -s "$ST/sess-alpha" ] && ok "...and a stamp for this session" || bad "...and a stamp for this session" "$(ls -la "$ST" 2>&1)"
 OUT="$(role "$H" sess-alpha)"
 assert_lacks "(b) second message -> not the full text" "RE-WAKE checklist" "$OUT"
-assert_has "...the role line" 'Session role: ORCHESTRATOR ("alpha", by marker). You plan with your user and route the work; you do not build' "$OUT"
-assert_has "...the event duties in one line" "At events: a lane's pull request is merged → clean up its lane in the same turn; a task starts → check your tokens." "$OUT"
-assert_lacks "...no settle duty outside T3" "settle" "$OUT"
-assert_has "...where the full rules are" "Full rules: skill middle-management:middle-management" "$OUT"
-assert_has "...the write-now habit" "$P/scripts/open-items.py\" add." "$OUT"
-assert_has "...the dynamic worker list stays" "Current workers: beta" "$OUT"
-assert_lacks "...no closed-marker line" "Session: closed" "$OUT"
-N=$(printf '%s\n' "$OUT" | grep -c .); [ "$N" -le 5 ] && ok "...at most five lines ($N)" || bad "...at most five lines" "$OUT"
+[ "$OUT" = 'Session role: ORCHESTRATOR ("alpha", by marker). Rules as printed before; all of them: skill middle-management:middle-management.' ] \
+  && ok "...one role line and nothing else while nothing changed" || bad "...one role line and nothing else while nothing changed" "$OUT"
+mkdir -p "$H/.claude/open-items"; printf '# beta · cafe0001-x · /tmp\n- W1 · owner: user · decide it\n' > "$H/.claude/open-items/cafe0001-session-notes.md"
+OUT="$(role "$H" sess-alpha)"
+assert_has "...a new open item -> the count" "Open-items inbox" "$OUT"
+assert_lacks "...the unchanged worker list stays away" "Current workers" "$OUT"
+assert_lacks "...the count is not repeated" "Open-items inbox" "$(role "$H" sess-alpha)"
+PEER2="$(add_peer "$H" gamma)"
+OUT="$(role "$H" sess-alpha)"
+assert_has "...a new worker -> the whole list, sorted" "Current workers: beta gamma" "$OUT"
+assert_lacks "...without the unchanged count" "Open-items inbox" "$OUT"
+kill "$PEER2" 2>/dev/null; wait "$PEER2" 2>/dev/null
+assert_lacks "...the stamp's separator is never printed" $'\037' "$OUT"
+assert_has "...a worker gone -> the list again" "Current workers: beta" "$(role "$H" sess-alpha)"
+OUT="$(printf '{"session_id":"sess-alpha","source":"compact"}' | HOME="$H" CLAUDE_CONFIG_DIR="" bash "$ROLE" 2>&1)"
+assert_has "...after a compaction the rules" "RE-WAKE checklist" "$OUT"
+assert_has "...with the worker list" "Current workers: beta" "$OUT"
+assert_has "...and the count" "Open-items inbox" "$OUT"
+printf '# beta · cafe0001-x · /tmp\n- W2 · owner: user · another one\n' > "$H/.claude/open-items/cafe0001-session-notes.md"
+assert_has "...another item, the same count -> the count again" "Open-items inbox" "$(role "$H" sess-alpha)"
+rm "$H/.claude/open-items/cafe0001-session-notes.md"
+assert_has "...the inbox empties -> said once" "Open-items inbox: 0 unfiled" "$(role "$H" sess-alpha)"
+assert_lacks "...and not again" "Open-items inbox" "$(role "$H" sess-alpha)"
 OUT="$(role "$H" sess-beta)"
 assert_has "(a) a worker's first message -> the full worker text" "resources released" "$OUT"
 OUT="$(role "$H" sess-beta)"
-assert_lacks "(b) its second -> the short hint" "resources released" "$OUT"
+assert_lacks "(b) its second -> one line" "resources released" "$OUT"
 assert_has "...the role line" 'Session role: WORKER ("beta"). The coordinator is "alpha".' "$OUT"
-assert_has "...the report channel" 'Peer messages go ONLY to "alpha", never to other workers' "$OUT"
-assert_has "...the sub-orchestrator line" "SUB-ORCHESTRATOR of your lane" "$OUT"
-N=$(printf '%s\n' "$OUT" | grep -c .); [ "$N" -le 5 ] && ok "...at most five lines ($N)" || bad "...at most five lines" "$OUT"
+N=$(printf '%s\n' "$OUT" | grep -c .); [ "$N" -eq 1 ] && ok "...and nothing else" || bad "...and nothing else" "$OUT"
 printf 'sess-beta\n' > "$H/.claude/state/orchestrator"   # the seat moves: both roles change
 OUT="$(role "$H" sess-beta)"
 assert_has "(c) role change -> the new coordinator gets the full text" "RE-WAKE checklist" "$OUT"
 OUT="$(role "$H" sess-alpha)"
 assert_has "...and the former one the full worker text" "resources released" "$OUT"
-assert_has "...then short again" "Full rules: skill" "$(role "$H" sess-alpha)"
+assert_has "...then short again" "Rules as printed before" "$(role "$H" sess-alpha)"
 OUT="$(printf '{"session_id":"sess-alpha","source":"compact"}' | HOME="$H" CLAUDE_CONFIG_DIR="" bash "$ROLE" 2>&1)"
 assert_has "(c) SessionStart after a compaction -> the full text" "resources released" "$OUT"
-assert_has "...short on the next message" "Full rules: skill" "$(role "$H" sess-alpha)"
+assert_has "...short on the next message" "Rules as printed before" "$(role "$H" sess-alpha)"
+for f in "$H/.claude/sessions/"*.json; do sed -i 's/"name":"beta"/"name":"beta.2"/' "$f"; done
+assert_has "(c) the terminal coordinator got another name -> the report rule again, with it" 'Peer messages go ONLY to "beta.2"' "$(role "$H" sess-alpha)"
+assert_has "...once" "Rules as printed before" "$(role "$H" sess-alpha)"
+for f in "$H/.claude/sessions/"*.json; do sed -i 's/"name":"beta.2"/"name":"beta"/' "$f"; done
+role "$H" sess-alpha >/dev/null
+mv "$H/.claude/state/orchestrator" "$H/seat"   # the compaction falls into a moment without a coordinator
+assert_empty "(c) a compaction with nobody in the seat prints nothing" x "$(printf '{"session_id":"sess-alpha","source":"compact"}' | HOME="$H" CLAUDE_CONFIG_DIR="" bash "$ROLE" 2>&1)"
+mv "$H/seat" "$H/.claude/state/orchestrator"
+assert_has "...and the full text comes with the next coordinator" "resources released" "$(role "$H" sess-alpha)"
 jq -e '.hooks.SessionStart[] | select(.matcher == "compact|clear") | .hooks[] | select(.command | endswith("hooks/session-role.sh\""))' "$P/hooks/hooks.json" >/dev/null \
   && ok "...registered in hooks.json for compact|clear" || bad "...registered in hooks.json for compact|clear"
 printf '{"board":"%s/board.md"}' "$H" > "$H/.claude/middle-management.json"
@@ -335,7 +357,8 @@ OUT="$(role "$H" "sess-alpha")"
 assert_has "an unfiled key -> N unfiled" "Open-items inbox: 1 unfiled in 1 file" "$OUT"
 printf -- '- cafe0001-W1 · user · decide it\n' >> "$H/board.md"
 OUT="$(role "$H" "sess-alpha")"
-assert_lacks "every key on the board -> silent" "Open-items inbox" "$OUT"
+assert_has "every key on the board -> 0 unfiled, said once" "Open-items inbox: 0 unfiled" "$OUT"
+assert_lacks "...then silent" "Open-items inbox" "$(role "$H" "sess-alpha")"
 # One unreadable drop file must not hide the others, and is named itself.
 printf '# gamma · cafe0002-x · /tmp\n- W1 · owner: lane · still open\n' > "$H/.claude/open-items/cafe0002-session-notes.md"
 chmod 000 "$H/.claude/open-items/cafe0001-session-notes.md"
@@ -350,7 +373,7 @@ NOPY="$(mktemp -d -p "$TMPBASE")"; ln -s /usr/bin/* /bin/* "$NOPY"/ 2>/dev/null;
 OUT="$(printf '{"session_id":"sess-alpha"}' | HOME="$H" CLAUDE_CONFIG_DIR="" PATH="$NOPY" bash "$ROLE" 2>&1)"; RC=$?
 assert_rc "a failing count never fails the prompt" 0 "$RC"
 assert_has "...prints the fallback line instead of silence" "Open-items inbox: the count failed; run python3" "$OUT"
-assert_has "...and the rest of the banner still follows" "Current workers" "$OUT"
+assert_has "...beside the role line" "Session role: ORCHESTRATOR" "$OUT"
 rm -f "$H/.claude/middle-management.json"
 kill "$PEER" 2>/dev/null
 
@@ -1345,13 +1368,15 @@ if git -C "$ROOT" archive 8d41d58 plugins/middle-management 2>/dev/null | tar -x
   mine "$H" "$H/ad"; G0B="$(add_peer "$H" beta interactive "$H/ad")"; G0G="$(add_peer "$H" gamma)"
   sleep 300 >/dev/null 2>&1 </dev/null & G0N=$!
   printf '{"pid":%s,"sessionId":"sess-nameless","kind":"interactive","cwd":""}\n' "$G0N" > "$H/.claude/sessions/$G0N.json"
-  # 0.19.0 rewrote two coordinator passages on purpose (who starts a lane; cleanup at the merge).
+  # 0.19.0 rewrote two coordinator passages on purpose (who starts a lane; cleanup at the merge);
+  # 0.20.7 sorts the worker list and leaves out a nameless one (it stood there as an extra blank).
   # The old output gets exactly those passages swapped for the new ones, so every other byte still
   # has to match; a passage that no longer matches leaves the old text in place and fails loudly.
   up019() { python3 -c 'import sys
 s = sys.stdin.read()
 for a, b in zip(sys.argv[1::2], sys.argv[2::2]): s = s.replace(a, b)
 sys.stdout.write(s)' \
+    'Current workers: beta gamma  ' 'Current workers: beta gamma ' \
     $'larger packages go to interactive worker sessions your user starts. Fallback: a\npackage that is clear AND uncritical and only waits for the user to start a session — do not\nwait for hours; run it via sub-agent with the recommended option and record the decision.' \
     $'larger packages go to worker sessions: start it yourself where your host lets you, else ask your user to open one and name the model.\nFallback where only your user can start one: a package that is clear AND uncritical and only waits\nfor that session — do not wait for hours; run it via sub-agent with the recommended option and record the decision.' \
     $'destruction — done unasked; anything dirty, unpushed or unmerged stays and goes to your user.\nOne lane = one session: a new lane gets a FRESH session — ask your user to open one and name\nthe model; never stack' \
